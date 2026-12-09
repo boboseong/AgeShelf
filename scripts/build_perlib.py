@@ -31,14 +31,18 @@
            분야별 보충 수집을 한 나이는 컷오프 = 분야 셀 컷오프 가운데 가장 큰 값(한국문학 dtl_kdc=81 이 정한다:
            2025년 1~7세 2·2·5·10·17·26·43건, 무분할은 4·7·14·27·44·64·94건) → 문턱이 2~3분의 1로 내려간다.
            하한 F 이상인 책 가운데 값이 문턱(100 × 컷오프 ÷ F)을 넘는 책은 빠짐없이 관측된 것이다 ('완전 관측 구간').
-           F 는 LIBS_MIN(50)부터 올려 가며 구간 안의 책이 RANK_MAX(100)권 이상이 되는 가장 작은 값으로 잡는다.
+           F 는 LIBS_MIN(150)부터 올려 가며 구간 안의 책이 RANK_MAX(100)권 이상이 되는 가장 작은 값으로 잡는다.
            어느 F 에서도 모자라면(전집) LIBS_MIN 그대로 두고 구간 안의 책만 싣는다 — F 를 올려 권수를 채우면 소장이 적은
            전집(로보카 폴리 247곳 등)이 빠져 순위의 뜻이 없어진다. 목록에는 구간 안의 책을 모두 싣는다(LIST_MAX 는 안전 상한).
+  희귀 도서 하한 F 아래·RARE_MIN(50)곳 이상인 책은 창의 해(시작 해 이후)마다 그 나이 대출이 모두 잡힌 책만,
+           값이 같은 문턱(100 × 컷오프 ÷ F) 이상이면 목록에 더한다(rare=True). 모든 해가 잡혔으니 값은 정확하다 — 0건으로 센 해가 없다.
+           다만 한 해라도 컷오프 아래였던 희귀 도서는 빠지므로 희귀 도서끼리는 빠짐없는 순위가 아니다. F 를 50곳으로 내리면
+           문턱이 3배가 돼 목록이 오히려 줄어서 이렇게 나눴다(PLAN 11-10).
            (한계: 여러 행·여러 판으로 쪼개진 책은 조각마다 컷오프 미만이면 합이 문턱을 넘어도 안 보인다. 관측 안 된 해는 0건으로 센다.)
   대출순   loan_rank = 같은 창의 대출 합 순위(그 나이 자격 도서 전체, 묶음 구분 없이). 카드에 "대출순 N위"로 같이 보여 준다.
 
 출력 열: age, grp(book/set), rank, isbn13(대표 판), work, sk, loan3(창의 대출 합), years(연수), start(시작 해), libs(소장 건수),
-         per100(100곳당 연 대출), loan_rank, floor(그 목록의 소장 하한), cent, n_ed(그 나이 대출이 있는 판 수),
+         per100(100곳당 연 대출), loan_rank, floor(그 목록의 소장 하한), rare(희귀 도서로 더한 책), cent, n_ed(그 나이 대출이 있는 판 수),
          n_hold(소장 기록이 있는 판 수 — 2 이상이면 libs 는 판마다 가진 도서관 수의 합), y{연도}(해마다 대출)
 """
 from __future__ import annotations
@@ -59,7 +63,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PROC = ROOT / "data" / "processed"
 
 WINDOW = 3                  # 합치는 최근 연도 수 (한 해만 쓰면 상위 100권이 해마다 절반쯤 바뀐다)
-LIBS_MIN = 50               # 소장 도서관 수 하한 (사용자 결정 2026-11-19 150곳 → 2026-12-10 50곳, PLAN 11-10)
+LIBS_MIN = 150              # 소장 도서관 수 하한 (사용자 결정 2026-11-19)
+RARE_MIN = 50               # 희귀 도서 하한: 소장 RARE_MIN~(하한-1)곳 책은 창의 모든 해가 관측된 책만 더한다 (PLAN 11-10)
 LIBS_MIN_MAX = 400          # 하한을 올려 볼 범위의 끝
 RANK_MAX = 100              # 완전 관측 구간에 들어야 하는 최소 권수 (소장 하한을 여기에 맞춘다)
 LIST_MAX = 5000             # 싣는 최대 권수 (안전 상한 — 완전 관측 구간은 보충 수집 뒤 나이당 1,000~3,100권)
@@ -142,20 +147,37 @@ def leaf_cutoffs(cells: pd.DataFrame | None, year: int) -> dict[int, float]:
     return out
 
 
-def pick(cand: pd.DataFrame, maxcut: float, dedupe: str | None) -> tuple[pd.DataFrame, int]:
-    """소장 하한을 정하고 완전 관측 구간의 책을 LIST_MAX 권까지 고른다. 반환 (목록, 하한)."""
-    cand = cand.sort_values(["per100", "loan3", "isbn13"], ascending=[False, False, True])
-    first = None
+def full_obs(cand: pd.DataFrame, years: list[int]) -> pd.Series:
+    """창의 해 가운데 시작 해 이후의 해마다 그 나이 대출이 잡힌(값 > 0) 책."""
+    ok = pd.Series(True, index=cand.index)
+    for y in years:
+        col = f"y{y}"
+        if col in cand.columns:
+            ok &= ~(cand.start.isna() | (cand.start <= y)) | (cand[col] > 0)
+    return ok
+
+
+def pick(cand: pd.DataFrame, maxcut: float, dedupe: str | None, years: list[int]) -> tuple[pd.DataFrame, int]:
+    """소장 하한을 정하고 완전 관측 구간의 책 + 희귀 도서를 LIST_MAX 권까지 고른다. 반환 (목록, 하한)."""
+    cand = cand.sort_values(["per100", "loan3", "isbn13"], ascending=[False, False, True]).assign(rare=False)
+    chosen = None
     for floor in range(LIBS_MIN, LIBS_MIN_MAX + 1, 5):
         z = cand[cand.libs >= floor]
         if dedupe:
             z = z.drop_duplicates(dedupe)
         zone = z[z.per100 >= 100.0 * maxcut / floor]      # 안 보이는 책이 가질 수 있는 값의 상한을 넘는 책
-        if first is None:
-            first = zone
+        if chosen is None:
+            chosen = (zone, LIBS_MIN)
         if len(zone) >= RANK_MAX:
-            return zone.head(LIST_MAX), floor
-    return first.head(LIST_MAX), LIBS_MIN
+            chosen = (zone, floor)
+            break
+    zone, floor = chosen
+    rare = cand[(cand.libs >= RARE_MIN) & (cand.libs < floor) & (cand.per100 >= 100.0 * maxcut / floor)]
+    rare = rare[full_obs(rare, years)].assign(rare=True)
+    out = pd.concat([zone, rare]).sort_values(["per100", "loan3", "isbn13"], ascending=[False, False, True])
+    if dedupe:
+        out = out.drop_duplicates(dedupe)
+    return out.head(LIST_MAX), floor
 
 
 def build(long: pd.DataFrame, bm: pd.DataFrame, cent: pd.Series, grp: pd.DataFrame, form: pd.Series,
@@ -187,7 +209,7 @@ def build(long: pd.DataFrame, bm: pd.DataFrame, cent: pd.Series, grp: pd.DataFra
             print(f"분야별 보충 수집: {ex.year.min()}~{ex.year.max()}년 × {ex.age.min()}~{ex.age.max()}세 ({n_cells}개 (연도, 나이)) · "
                   f"합친 칸 {len(ex):,}개 · 컷오프(연도별 나이 순) "
                   + " / ".join(f"{y}: " + "·".join(f"{cuts[y].get(a, 0):.0f}" for a in SHOW_AGES) for y in years))
-        print("나이 묶음 | 후보(자격·소장 하한 전) | 하한 | 목록 | 100곳당 1위·100위·끝 | 문턱(100×컷오프÷하한) | 상위 100권: 소장 중앙 | 대출순 100위 안 | 연수<3 | 여러 판 합침")
+        print("나이 묶음 | 후보(자격·소장 하한 전) | 하한 | 목록(희귀) | 100곳당 1위·100위·끝 | 문턱(100×컷오프÷하한) | 상위 100권: 소장 중앙 | 대출순 100위 안 | 연수<3 | 여러 판 합침")
 
     out = []
     for a in SHOW_AGES:
@@ -219,7 +241,7 @@ def build(long: pd.DataFrame, bm: pd.DataFrame, cent: pd.Series, grp: pd.DataFra
         top_loans = set(w.nsmallest(RANK_MAX, "loan_rank").work)
         for g in ("book", "set"):
             c = w[w.grp == g]
-            top, floor = pick(c, maxcut, "sk" if g == "set" else None)
+            top, floor = pick(c, maxcut, "sk" if g == "set" else None, years)
             top = top.copy()
             top.insert(0, "rank", range(1, len(top) + 1))
             top.insert(0, "age", a)
@@ -227,12 +249,12 @@ def build(long: pd.DataFrame, bm: pd.DataFrame, cent: pd.Series, grp: pd.DataFra
             out.append(top)
             if verbose and len(top):
                 h = top.head(RANK_MAX)
-                print(f"{a}세 {g:4s} | {len(c):5,d} | {floor:3d}곳 | {len(top):3d}권 | "
+                print(f"{a}세 {g:4s} | {len(c):5,d} | {floor:3d}곳 | {len(top):3d}권({int(top.rare.sum())}) | "
                       f"{top.per100.iloc[0]:5.1f} · {h.per100.iloc[-1]:5.1f} · {top.per100.iloc[-1]:5.1f} | {100 * maxcut / floor:5.1f} | {h.libs.median():5.0f}곳 | "
                       f"{len(set(h.work) & top_loans):3d}권 | {int((h.years < WINDOW).sum()):2d}권 | {int((h.n_ed > 1).sum()):2d}권")
     res = pd.concat(out, ignore_index=True)
     ycols = sorted(c for c in res.columns if re.fullmatch(r"y\d{4}", c))
-    return res[["age", "grp", "rank", "isbn13", "work", "sk", "loan3", "years", "start", "libs", "per100", "loan_rank", "floor", "cent", "n_ed", "n_hold", *ycols]]
+    return res[["age", "grp", "rank", "isbn13", "work", "sk", "loan3", "years", "start", "libs", "per100", "loan_rank", "floor", "rare", "cent", "n_ed", "n_hold", *ycols]]
 
 
 def window_years(res: pd.DataFrame) -> list[int]:
