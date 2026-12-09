@@ -38,7 +38,7 @@
     }).join('')}</div>`;
   }
   // 도서관당 대출 줄: b.plr 100곳당 연 대출, b.plb 소장 건수, b.pll 창의 대출 합, b.ply 연수(창 안에서 이 책이 있던 해 수),
-  // b.plk 대출순(같은 창), b.plo 순위, b.pln 판 수(2 이상이면 소장 건수 = 판마다 가진 도서관 수의 합 → "(판 n개 합)").
+  // b.plk 대출순(같은 창), b.plo 순위, b.pln 판 수(2 이상이면 소장 건수 = 판마다 가진 도서관 수의 합 → "(판 n개 합)"), b.plx 희귀 도서(소장 하한 아래, PLAN 11-10).
   // 필터·토글로 목록 위치(#)가 순위와 달라지면 "전체 N위"를 함께 적는다
   function perlibLine(b, pos, ageLabel, plYears, pct) {
     const ys = plYears.slice(-Math.max(1, b.ply || plYears.length));
@@ -46,7 +46,7 @@
     const rate = Number(b.plr).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const eds = b.pln > 1 ? `(판 ${b.pln}개 합)` : '';
     const tip = `${span} ${ageLabel} 대출 ${Number(b.pll).toLocaleString()}건 ÷ (소장 도서관 ${Number(b.plb).toLocaleString()}곳${eds} × ${ys.length}년) × 100`;
-    return `#${pos} · 도서관 100곳당 연 <b title="${esc(tip)}">${rate}회</b>${b.plo !== pos ? ` · 전체 ${b.plo}위` : ''} · 소장 ${Number(b.plb).toLocaleString()}곳${eds}`
+    return `#${pos} · 도서관 100곳당 연 <b title="${esc(tip)}">${rate}회</b>${b.plo !== pos ? ` · 전체 ${b.plo}위` : ''} · 소장 ${Number(b.plb).toLocaleString()}곳${eds}${b.plx ? ' <span title="소장 150곳 미만 희귀 도서: 3년 모두 대출이 잡힌 책만 실었습니다">(희귀)</span>' : ''}`
       + ` · ${span} ${esc(ageLabel)} 대출 ${Number(b.pll).toLocaleString()}건(대출순 ${Number(b.plk).toLocaleString()}위) · 연령 적합도 ${pct}% (${centLabel(pct)})`;
   }
   window.AgeShelfCard = function (b, opts) {
