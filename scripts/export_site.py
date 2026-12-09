@@ -28,7 +28,7 @@ from topics import TOPIC_NAMES  # noqa: E402
 from tags import KDC1_NAME, KDC2_NAME  # noqa: E402
 from groups import build_groups  # noqa: E402
 from build_years import MIN_YEAR_LOANS, hist_years  # noqa: E402
-from build_perlib import LIBS_MIN, window_years  # noqa: E402
+from build_perlib import LIBS_MIN, RARE_MIN, window_years  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parents[1]
@@ -195,8 +195,8 @@ def load_perlib(src: Path, books: pd.DataFrame) -> pd.DataFrame | None:
 def write_perlib(pl: pd.DataFrame) -> dict:
     """public/data/perlib/{나이}.json — 도서관당 대출 순위. 반환: meta 용 요약.
     years    대출을 합친 연도들(오름차순)
-    min_libs 묶음별 소장 도서관 수 하한 {book, set}
-    book·set 행 [isbn, 창의 대출 합, 연수, 소장 건수, 100곳당 연 대출, 대출순, 판 수] — 순위순(100곳당 연 대출 내림).
+    min_libs 묶음별 소장 도서관 수 하한 {book, set} — 희귀 도서를 더한 목록은 RARE_MIN
+    book·set 행 [isbn, 창의 대출 합, 연수, 소장 건수, 100곳당 연 대출, 대출순, 판 수, 희귀(1/0)] — 순위순(100곳당 연 대출 내림).
              소장 건수 = 판마다 가진 도서관 수의 합(판 수가 1이면 소장 도서관 수 그대로).
              book = 낱권, set = 전집(한 질당 한 권). 카드 정보는 나이 색인(index/{나이}.json)에서 가져온다."""
     out = PUB / "perlib"
@@ -209,16 +209,17 @@ def write_perlib(pl: pd.DataFrame) -> dict:
         doc = {"age": int(a), "years": years, "min_libs": {}}
         for grp in ("book", "set"):
             z = g[g.grp == grp].sort_values("rank")
-            doc["min_libs"][grp] = int(z.floor.iloc[0]) if len(z) else LIBS_MIN
-            doc[grp] = [[i, int(round(ln)), int(y), int(lb), round(float(r), 1), int(k), int(nh)]
-                        for i, ln, y, lb, r, k, nh in zip(z.isbn13, z.loan3, z.years, z.libs, z.per100, z.loan_rank, z.n_hold)]
+            rare = z.rare if "rare" in z.columns else pd.Series(False, index=z.index)
+            doc["min_libs"][grp] = RARE_MIN if rare.any() else (int(z.floor.iloc[0]) if len(z) else LIBS_MIN)
+            doc[grp] = [[i, int(round(ln)), int(y), int(lb), round(float(r), 1), int(k), int(nh), int(bool(rr))]
+                        for i, ln, y, lb, r, k, nh, rr in zip(z.isbn13, z.loan3, z.years, z.libs, z.per100, z.loan_rank, z.n_hold, rare)]
         counts[int(a)] = [len(doc["book"]), len(doc["set"])]
         p = out / f"{int(a)}.json"
         p.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         total += p.stat().st_size
     print(f"도서관당 대출: {years[0]}~{years[-1]}년 × 나이 {len(counts)}개 → {total / 1024:.0f} KB · [낱권, 전집] "
           + ", ".join(f"{a}세 {c}" for a, c in counts.items()))
-    return {"years": years, "min_libs": LIBS_MIN}
+    return {"years": years, "min_libs": RARE_MIN if pl.get("rare", pd.Series(False)).any() else LIBS_MIN}
 
 
 def write_age_index(a: int, ranks_a: pd.DataFrame, books: pd.DataFrame, extra: set[str] | None = None) -> tuple[dict, dict]:
