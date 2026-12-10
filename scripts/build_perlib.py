@@ -34,10 +34,12 @@
            F 는 LIBS_MIN(150)부터 올려 가며 구간 안의 책이 RANK_MAX(100)권 이상이 되는 가장 작은 값으로 잡는다.
            어느 F 에서도 모자라면(전집) LIBS_MIN 그대로 두고 구간 안의 책만 싣는다 — F 를 올려 권수를 채우면 소장이 적은
            전집(로보카 폴리 247곳 등)이 빠져 순위의 뜻이 없어진다. 목록에는 구간 안의 책을 모두 싣는다(LIST_MAX 는 안전 상한).
-  희귀 도서 하한 F 아래·RARE_MIN(50)곳 이상인 책은 창의 해(시작 해 이후)마다 그 나이 대출이 모두 잡힌 책만,
+  희귀 도서 하한 F 아래·RARE_MIN(10)곳 이상인 책은 창의 해(시작 해 이후)마다 그 나이 대출이 모두 잡힌 책만,
            값이 같은 문턱(100 × 컷오프 ÷ F) 이상이면 목록에 더한다(rare=True). 모든 해가 잡혔으니 값은 정확하다 — 0건으로 센 해가 없다.
            다만 한 해라도 컷오프 아래였던 희귀 도서는 빠지므로 희귀 도서끼리는 빠짐없는 순위가 아니다. F 를 50곳으로 내리면
-           문턱이 3배가 돼 목록이 오히려 줄어서 이렇게 나눴다(PLAN 11-10).
+           문턱이 3배가 돼 목록이 오히려 줄어서 이렇게 나눴다(PLAN 11-10). 희귀 하한은 50곳 → RARE_MIN(10)곳(PLAN 11-11).
+           소장이 RARE_SAFE_LIBS(50)곳 미만인 희귀 도서는 같은 제목(공백·기호를 뺀 4자 이상)의 다른 ISBN 가운데 소장이
+           SUSPECT_RATIO(3)배 이상인 것이 있으면 뺀다 — 그 판의 소장이 덜 잡혔을 가능성이 커서 값이 부푼다(코난 25곳 대 다른 권 473곳).
            (한계: 여러 행·여러 판으로 쪼개진 책은 조각마다 컷오프 미만이면 합이 문턱을 넘어도 안 보인다. 관측 안 된 해는 0건으로 센다.)
   대출순   loan_rank = 같은 창의 대출 합 순위(그 나이 자격 도서 전체, 묶음 구분 없이). 카드에 "대출순 N위"로 같이 보여 준다.
 
@@ -64,7 +66,9 @@ PROC = ROOT / "data" / "processed"
 
 WINDOW = 3                  # 합치는 최근 연도 수 (한 해만 쓰면 상위 100권이 해마다 절반쯤 바뀐다)
 LIBS_MIN = 150              # 소장 도서관 수 하한 (사용자 결정 2026-11-19)
-RARE_MIN = 50               # 희귀 도서 하한: 소장 RARE_MIN~(하한-1)곳 책은 창의 모든 해가 관측된 책만 더한다 (PLAN 11-10)
+RARE_MIN = 10               # 희귀 도서 하한: 소장 RARE_MIN~(하한-1)곳 책은 창의 모든 해가 관측된 책만 더한다 (PLAN 11-10, 11-11: 50 → 10)
+RARE_SAFE_LIBS = 50         # 이 아래 희귀 도서만 '다른 판보다 소장이 훨씬 적은 책' 검사를 한다 (50~149곳은 검사 없음, PLAN 11-11)
+SUSPECT_RATIO = 3.0         # 같은 제목 다른 ISBN 의 소장이 이 배수 이상이면 소장이 덜 잡힌 것으로 보고 뺀다
 LIBS_MIN_MAX = 400          # 하한을 올려 볼 범위의 끝
 RANK_MAX = 100              # 완전 관측 구간에 들어야 하는 최소 권수 (소장 하한을 여기에 맞춘다)
 LIST_MAX = 5000             # 싣는 최대 권수 (안전 상한 — 완전 관측 구간은 보충 수집 뒤 나이당 1,000~3,100권)
@@ -147,6 +151,20 @@ def leaf_cutoffs(cells: pd.DataFrame | None, year: int) -> dict[int, float]:
     return out
 
 
+def other_ed_max(bm: pd.DataFrame, holdings: pd.DataFrame) -> pd.Series:
+    """ISBN → 같은 제목(공백·기호를 뺀 4자 이상)인 다른 ISBN 가운데 가장 큰 소장 도서관 수 (없으면 0)."""
+    h = holdings.groupby("isbn13").libCode.nunique()
+    t = pd.DataFrame({"key": bm.bookname.fillna("").map(lambda s: re.sub(r"[^0-9A-Za-z가-힣]", "", s)).values,
+                      "h": bm.isbn13.map(h).fillna(0).values}, index=bm.isbn13.values)
+    t = t[t.key.str.len() >= 4]
+    t = t[~t.index.duplicated()].rename_axis("isbn13").reset_index().sort_values(["h", "isbn13"], ascending=[False, True])
+    t["pos"] = t.groupby("key").cumcount()                 # 같은 제목 안에서 소장 순위 (0 = 가장 많음)
+    top = t[t.pos == 0].set_index("key").h
+    second = t[t.pos == 1].set_index("key").h
+    out = t.key.map(top).where(t.pos > 0, t.key.map(second))   # 가장 많은 판이면 두 번째 판과, 아니면 가장 많은 판과 비교
+    return pd.Series(out.fillna(0).values, index=t.isbn13.values)
+
+
 def full_obs(cand: pd.DataFrame, years: list[int]) -> pd.Series:
     """창의 해 가운데 시작 해 이후의 해마다 그 나이 대출이 잡힌(값 > 0) 책."""
     ok = pd.Series(True, index=cand.index)
@@ -157,7 +175,8 @@ def full_obs(cand: pd.DataFrame, years: list[int]) -> pd.Series:
     return ok
 
 
-def pick(cand: pd.DataFrame, maxcut: float, dedupe: str | None, years: list[int]) -> tuple[pd.DataFrame, int]:
+def pick(cand: pd.DataFrame, maxcut: float, dedupe: str | None, years: list[int],
+         other_max: pd.Series | None = None) -> tuple[pd.DataFrame, int]:
     """소장 하한을 정하고 완전 관측 구간의 책 + 희귀 도서를 LIST_MAX 권까지 고른다. 반환 (목록, 하한)."""
     cand = cand.sort_values(["per100", "loan3", "isbn13"], ascending=[False, False, True]).assign(rare=False)
     chosen = None
@@ -174,6 +193,9 @@ def pick(cand: pd.DataFrame, maxcut: float, dedupe: str | None, years: list[int]
     zone, floor = chosen
     rare = cand[(cand.libs >= RARE_MIN) & (cand.libs < floor) & (cand.per100 >= 100.0 * maxcut / floor)]
     rare = rare[full_obs(rare, years)].assign(rare=True)
+    if other_max is not None:      # 소장 50곳 미만: 같은 제목 다른 판보다 소장이 훨씬 적으면 뺀다 (PLAN 11-11)
+        om = rare.isbn13.map(other_max).fillna(0)
+        rare = rare[~((rare.libs < RARE_SAFE_LIBS) & (om >= SUSPECT_RATIO * rare.libs))]
     out = pd.concat([zone, rare]).sort_values(["per100", "loan3", "isbn13"], ascending=[False, False, True])
     if dedupe:
         out = out.drop_duplicates(dedupe)
@@ -194,6 +216,7 @@ def build(long: pd.DataFrame, bm: pd.DataFrame, cent: pd.Series, grp: pd.DataFra
     seen = long[["isbn13", "year", "loan_count"]] if ex is None else pd.concat([long[["isbn13", "year", "loan_count"]], ex[["isbn13", "year", "loan_count"]]])
     start = work_start(seen, bm, wk, years[-1])
     skey = set_keys(bm, grp, form, libs_u)      # 전집 판정은 '한 권을 가진 도서관 수' 기준 그대로
+    omax = other_ed_max(bm, holdings)
 
     per_year = {}
     for year, ages, _, Lc in clean_years(long, bm, cells, verbose=False, extra=ex):
@@ -241,7 +264,7 @@ def build(long: pd.DataFrame, bm: pd.DataFrame, cent: pd.Series, grp: pd.DataFra
         top_loans = set(w.nsmallest(RANK_MAX, "loan_rank").work)
         for g in ("book", "set"):
             c = w[w.grp == g]
-            top, floor = pick(c, maxcut, "sk" if g == "set" else None, years)
+            top, floor = pick(c, maxcut, "sk" if g == "set" else None, years, omax)
             top = top.copy()
             top.insert(0, "rank", range(1, len(top) + 1))
             top.insert(0, "age", a)

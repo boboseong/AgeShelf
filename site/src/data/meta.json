@@ -1,6 +1,6 @@
 {
  "generated": "2026-12-10",
- "build": "20261210080557",
+ "build": "20261210100631",
  "sample": false,
  "ages": [
   1,
@@ -222,7 +222,7 @@
    2024,
    2025
   ],
-  "min_libs": 50
+  "min_libs": 10
  },
  "holdings": {
   "regions": [
