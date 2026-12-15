@@ -10,7 +10,6 @@ const age = Number(Astro.params.age);
 const data = (await import(`../../data/ages/${age}.json`)).default;
 const label = (meta as any).labels?.[String(age)] ?? `${age}세`;
 const centMinPct = Math.round(((meta as any).cent_min ?? 0.3) * 100);
-const minLoans = (meta as any).min_loans ?? 30;
 const facets = data.facets ?? { kdc2: [], form: [], pub: [], flag: [], topic: [] };
 const kdc2Names: Record<string, string> = (meta as any).kdc2_names ?? {};
 const flagTags: string[] = (meta as any).flag_tags ?? [];
@@ -22,12 +21,9 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
 const holdRegions: string[] = holdings.regions ?? [];
 const nEligible: number = data.n_eligible ?? 0;
 const nIndex: number = data.n_index ?? 0;
-const wCent: number = (meta as any).w_cent ?? 50;
-const wPop: number = (meta as any).w_pop ?? 50;
 const years: number[] = (meta as any).years ?? [];   // 연도별 대출순이 있는 해 (최근 순)
 const yearMin: number = (meta as any).year_min_loans ?? 30;   // 연도별 대출순 수록 하한 (그 해 그 나이 대출)
 const perlib: { years: number[]; min_libs: number } | null = (meta as any).perlib ?? null;   // 도서관당 대출 (PLAN 11절)
-const plSpan = perlib ? `${perlib.years[0]}~${perlib.years[perlib.years.length - 1]}년` : '';
 const groups: Record<string, any[]> = {};
 for (const row of facets.kdc2 as any[]) { const g = row[2] || '기타'; (groups[g] ??= []).push(row); }
 const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: number, r: any) => s + r[3], 0)) - (groups[x].reduce((s: number, r: any) => s + r[3], 0)));
@@ -36,11 +32,8 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
   <h2>{label}</h2>
   {age === 1 && <div class="notice">0세 카드 대출은 생년이 없는 학급·기관 단체대출이 대부분이라 순위에서 제외했습니다. 이 페이지는 1세(12~23개월) 카드 대출을 기준으로 하며, 상위권은 대부분 0세부터 보는 아기 그림책입니다.</div>}
   <p class="sub">
-    <b>추천 도서</b>는 {label}에 대한 <b>연령 적합도</b>(이 책 독자 분포에서 {label}가 중앙에 얼마나 가까운지, 0~100%)가 {centMinPct}% 이상이고 대출 {minLoans}건 이상인 책을 <b>추천도</b>(100점 = 적합도 점수 {wCent} + 인기 점수 {wPop}, 인기는 {label} 대출수를 로그로 그 나이 최대 대비 환산) 중심으로 보여 줍니다.
-    볼 때마다 새 책을 만나도록 추천도 순위가 가까운 책끼리 자리를 조금씩 바꿔 섞습니다.
-    <b>연령 적합도순</b>은 같은 후보를 연령 적합도가 높은 순서대로(적합도가 같으면 추천도순) 정렬합니다. 적합도는 이미 지난 어린 책에는 엄격하게, 앞으로 볼 큰 책에는 너그럽게 매깁니다.
-    <b>많이 빌린 책</b>은 {label} 대출 건수순입니다.{years.length > 0 && <> 탭을 누르면 나오는 연도 버튼으로 <b>그 해에 {label}가 빌린 순서</b>({years[years.length - 1]}~{years[0]}년, 그 해 대출 {yearMin}건 이상)를 볼 수 있고, 카드마다 그 책의 <b>연도별 순위</b>({years[years.length - 1]}~{years[0]}년 전부)와 전년 대비 변동이 함께 나옵니다.</>} 후보 {nEligible.toLocaleString()}권 전체를 아래로 내려가며 볼 수 있습니다.
-    {perlib && <><b>도서관당 대출</b>은 {plSpan}에 {label}가 빌린 횟수를 <b>그 책을 가진 전국 도서관 수</b>로 나눈 순서입니다(소장한 도서관 100곳당 1년에 빌린 횟수). 대출순은 많이 비치된 책이 유리한데, 여기서는 덜 비치됐어도 있는 곳에서 자주 빌려 가는 책이 올라옵니다. 소장 도서관 {perlib.min_libs}곳 이상인 책만 싣고{perlib.min_libs < 150 ? '(소장 150곳 미만 희귀 도서는 3년 모두 대출이 잡힌 책만)' : ''}, 여러 권을 한꺼번에 빌려 가는 전집은 따로 모았습니다. 같은 책의 여러 판은 대출도 소장도 판마다 더해서 셉니다.</>}
+    {label} 아이들이 전국 공공도서관에서 빌린 책을 나이에 맞는 정도와 인기로 정렬했습니다. 아래 탭에서 목록 기준을 바꿀 수 있습니다.
+    <a class="calc" href={`${base}/about#calc`}>순위 계산 방식 ▸</a>
   </p>
 
   <details class="filters" id="filters">
@@ -315,7 +308,9 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
         ? `${year}년에 ${label}가 ${yearMin}건 이상 빌린 책 ${current.length.toLocaleString()}권 · 그 해 대출 건수순`
           + (yearMap && yearMap.hy.includes(year - 1) ? ` · ▲▼는 ${year - 1}년 대비 순위 변동` : '')
           + ` · 카드의 연도별 순위에서 –는 그 해 순위 밖${libNote}${oneNote}`
-        : `후보 ${nEligible.toLocaleString()}권 중 ${current.length.toLocaleString()}권 · ${order}${libNote}${oneNote}`;
+        : state.tab === 'popular'   // 많이 빌린 책은 추천 후보와 모집단이 달라 '후보 N권 중'으로 적지 않는다
+        ? `${current.length.toLocaleString()}권 · ${order}${libNote}${oneNote}`
+        : `후보 ${nEligible.toLocaleString()}권${current.length !== nEligible ? ` 중 ${current.length.toLocaleString()}권` : ''} · ${order}${libNote}${oneNote}`;
       renderMore();
     }
     // 도서관 피커
@@ -393,3 +388,7 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
     else { render(); loadIndex().then(() => { if (!filtersActive() && state.tab === 'fit') render(); }).catch(() => {}); }
   </script>
 </Base>
+
+<style>
+  .calc { color:var(--accent2); white-space:nowrap; }
+</style>

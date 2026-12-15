@@ -11,11 +11,13 @@ const current = Astro.url.pathname;
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{title} · AgeShelf</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <style is:global>
     :root { --bg:#fbfaf7; --fg:#22211f; --muted:#6f6b63; --line:#e6e2da; --accent:#d9722b; --accent2:#3f7d6a; --card:#fff; }
     * { box-sizing:border-box; }
     [hidden] { display:none !important; }   /* .grid 등 display 클래스가 hidden 속성을 이기지 못하게 */
-    body { margin:0; background:var(--bg); color:var(--fg); font-family: "Pretendard", -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; line-height:1.5; }
+    body { margin:0; background:var(--bg); color:var(--fg); font-family: "Pretendard Variable", "Pretendard", -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; line-height:1.5; }
     a { color:inherit; text-decoration:none; }
     header { border-bottom:1px solid var(--line); background:#fff; position:sticky; top:0; z-index:2; }
     .wrap { max-width:1040px; margin:0 auto; padding:0 16px; }
@@ -85,6 +87,8 @@ const current = Astro.url.pathname;
     .bars i.miss { opacity:.35; }
     .axis { display:flex; gap:2px; font-size:9px; color:var(--muted); }
     .axis span { flex:1; text-align:center; }
+    .aboutlink { font-size:13px; color:var(--accent2); white-space:nowrap; }
+    .aboutlink.on { font-weight:600; }
     footer { border-top:1px solid var(--line); color:var(--muted); font-size:12px; padding:20px 0; }
     .notice { background:#fff7ea; border:1px solid #f3dcb8; border-radius:10px; padding:10px 14px; font-size:13px; margin-bottom:16px; }
     .badge.tag { background:#eef2f7; color:#3b4a5c; cursor:pointer; }
@@ -113,7 +117,8 @@ const current = Astro.url.pathname;
   <header><div class="wrap">
     <div class="brand" style="justify-content:space-between;flex-wrap:wrap">
       <span style="display:flex;align-items:baseline;gap:10px"><a href={`${base}/`}><h1>AgeShelf</h1></a><small>한 살 단위로 보는 우리 아이 도서관 인기 책</small></span>
-      <form action={`${base}/search`} method="get" style="margin:0"><input name="q" type="search" placeholder="책 제목·저자 검색" style="padding:6px 10px;border:1px solid var(--line);border-radius:999px;font-size:13px;width:200px" /></form>
+      <span style="display:flex;align-items:center;gap:12px"><a href={`${base}/about`} class={'aboutlink' + (current.includes('/about') ? ' on' : '')}>사이트 소개</a>
+      <form action={`${base}/search`} method="get" style="margin:0"><input name="q" type="search" placeholder="책 제목·저자 검색" style="padding:6px 10px;border:1px solid var(--line);border-radius:999px;font-size:13px;width:200px" /></form></span>
     </div>
     <nav class="ages">
       {ages.map((a) => <a href={`${base}/age/${a}`} class={current.includes(`/age/${a}`) ? 'on' : ''}>{(meta as any).labels?.[String(a)] ?? `${a}세`}</a>)}
@@ -124,6 +129,6 @@ const current = Astro.url.pathname;
     {meta.sample && <div class="notice">⚠️ 현재 표시 중인 데이터는 <b>합성 샘플</b>입니다. 정보나루 API 키 활성화 후 실제 데이터로 교체됩니다.</div>}
     <slot />
   </main>
-  <footer><div class="wrap">출처: {meta.source} · 생성일 {meta.generated} · 연령은 대출자(도서관 회원) 기준이며 가족 카드 혼용 등의 한계가 있습니다.</div></footer>
+  <footer><div class="wrap">출처: {meta.source} · 생성일 {meta.generated} · 연령은 대출자(도서관 회원) 기준이며 가족 카드 혼용 등의 한계가 있습니다. · <a href={`${base}/about`} style="text-decoration:underline">사이트 소개와 순위 계산 방식</a></div></footer>
 </body>
 </html>

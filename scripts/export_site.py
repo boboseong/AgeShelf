@@ -481,7 +481,7 @@ def main():
             "years": write_years(yr) if yr is not None else [], "year_min_loans": MIN_YEAR_LOANS,
             "perlib": write_perlib(pl) if pl is not None else None,
             "holdings": holdings_meta, "region_names": REGION_NAMES,
-            "source": "도서관정보나루(data4library.kr) 공공도서관 대출 데이터, 전국, 2014~"}
+            "source": "도서관정보나루(data4library.kr) 공공도서관 대출 데이터, 전국, 2016~"}
     (SITE_DATA / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"export → {SITE_DATA}  ages={len(show)}  books={len(used)}  sample={args.sample}")
 
