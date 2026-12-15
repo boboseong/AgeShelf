@@ -2,7 +2,8 @@
 import Base from '../layouts/Base.astro';
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
-// 정적 상세 페이지가 없는 책용 상세 화면: /b/?isbn=9788912345678 → public/data/books/NNN.json 조각을 읽어 그린다.
+// 책 상세: /b/?isbn=9788912345678 → public/data/books/NNN.json 조각을 읽어 그린다.
+// 위에서 아래로 "우리 아이 나이에 맞나(요약·막대) → 어떤 책인가(태그) → 우리 동네에 있나(소장 도서관)", 숫자는 접어 둔다.
 const profAges: number[] = meta.profile_ages;
 const barAges: number[] = (meta as any).bar_ages ?? profAges.filter((a: number) => a <= 10);   // 막대·표는 1~10세만 (점수 계산은 profAges 전체)
 const labels: Record<string, string> = (meta as any).labels ?? {};
@@ -12,138 +13,236 @@ const minLoans: number = (meta as any).min_loans ?? 30;
 const flagTags: string[] = (meta as any).flag_tags ?? [];
 const showAges: number[] = meta.ages;
 const regionNames: Record<string, string> = (meta as any).region_names ?? {};
-const wCent: number = (meta as any).w_cent ?? 50;
-const wPop: number = (meta as any).w_pop ?? 50;
 const topics: string[] = (meta as any).topics ?? [];
 ---
 <Base title="책 상세">
-  <div id="root"><p class="sub">불러오는 중…</p></div>
+  <div id="root" class="bd"><p class="sub">불러오는 중…</p></div>
   <style is:global>
-    .hreg { margin:2px 0; }
+    .bd { max-width:760px; display:flex; flex-direction:column; gap:12px; }
+    .bd-card { background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; padding:16px; min-width:0; }
+    .bd h3 { font-size:15px; margin:0; }
+    /* 머리: 표지 | 제목·저자, 그 아래(컴퓨터는 오른쪽 열, 휴대폰은 전체 폭) 요약·태그 */
+    .bd-head { display:grid; grid-template-columns:120px minmax(0,1fr); grid-template-rows:auto 1fr; grid-template-areas:"cover info" "cover sum"; column-gap:18px; row-gap:10px; align-items:start; }
+    .bd-cover { grid-area:cover; }
+    .bd-cover .cover { width:120px; height:165px; }
+    .bd-cover .act { font-size:12px; padding:4px 0; }
+    .bd-info { grid-area:info; min-width:0; }
+    .bd-info h2 { font-size:22px; line-height:1.3; margin:0; overflow-wrap:anywhere; }
+    .bd-info .st { font-size:14px; color:var(--muted); margin-top:2px; overflow-wrap:anywhere; }
+    .bd-info .by { font-size:13px; color:var(--muted); margin-top:6px; overflow-wrap:anywhere; }
+    .bd-info .by a { text-decoration:underline; text-decoration-color:var(--line); text-underline-offset:3px; }
+    .bd-info .by a:hover { color:var(--accent2); text-decoration-color:currentColor; }
+    .bd-sum { grid-area:sum; min-width:0; }
+    .bd-sum p { margin:0; font-size:16px; line-height:1.55; }
+    .bd-sum p b { color:var(--accent2); }
+    .bd-sum p b.fit { color:var(--accent); }
+    .bd-sum .badges { margin-top:8px; }
+    /* 나이별 막대 */
+    .bd-bars { display:flex; align-items:flex-end; gap:4px; height:140px; margin-top:12px; }
+    .bd-bars i { flex:1; background:#d8d3c8; border-radius:3px 3px 0 0; min-height:3px; }
+    .bd-bars i.on { background:var(--accent); }
+    .bd-bars i.miss { opacity:.35; }
+    .bd-axis { display:flex; gap:4px; font-size:12px; color:var(--muted); margin-top:4px; }
+    .bd-axis span { flex:1; text-align:center; white-space:nowrap; }
+    .bd-axis span.on { color:var(--accent); font-weight:600; }
+    .bd-legend { font-size:12px; color:var(--muted); margin:8px 0 0; }
+    .bd-legend .sw { display:inline-block; width:10px; height:10px; border-radius:2px; background:var(--accent); margin-right:5px; vertical-align:-1px; }
+    /* 소장 도서관 */
+    .bd-hhead { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+    .bd-hhead .sub { margin:0; font-weight:400; }
+    .hreg { margin:2px 0; font-size:13px; }
     .hreg summary { cursor:pointer; padding:4px 0; }
     .hreg .badges { margin:2px 0 8px; }
+    .bd-note { font-size:12px; color:var(--muted); margin:8px 0 0; }
+    /* 나이별 숫자 (접힘) */
+    .bd-num summary { cursor:pointer; font-weight:600; font-size:14px; }
+    .bd-num table { border-collapse:collapse; font-size:13px; margin-top:10px; width:100%; max-width:360px; font-variant-numeric:tabular-nums; }
+    .bd-num th, .bd-num td { padding:3px 8px; text-align:right; border-bottom:1px solid #f1eee7; }
+    .bd-num th:first-child, .bd-num td:first-child { text-align:left; padding-left:0; }
+    .bd-num thead th { color:var(--muted); font-weight:600; font-size:12px; }
+    .bd-num tr.on td:first-child { color:var(--accent); font-weight:600; }
+    .bd-num td.rec { font-weight:600; color:var(--fg); }
+    .bd-num td.na { color:#b1aa9e; }
+    .bd-foot { font-size:12px; color:var(--muted); margin:0; padding:0 4px; }
+    .bd-foot a { color:var(--accent2); }
+    @media (max-width:560px) {
+      .bd-card { padding:14px 12px; }
+      .bd-head { grid-template-columns:84px minmax(0,1fr); grid-template-areas:"cover info" "sum sum"; column-gap:12px; }
+      .bd-cover .cover { width:84px; height:116px; }
+      .bd-info h2 { font-size:19px; }
+      .bd-sum p { font-size:15px; }
+      .bd-bars { height:110px; gap:3px; }
+      .bd-axis { gap:3px; font-size:11px; letter-spacing:-0.03em; }
+    }
   </style>
-  <script is:inline define:vars={{ profAges, barAges, labels, base, centMin, minLoans, flagTags, showAges, regionNames, wCent, wPop, topics }}>
+  <script is:inline define:vars={{ profAges, barAges, labels, base, centMin, minLoans, flagTags, showAges, regionNames, topics }}>
     const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const root = document.getElementById('root');
     const isbn = new URLSearchParams(location.search).get('isbn') || '';
-    const th = 'text-align:left;padding:2px 8px 2px 0;white-space:nowrap';
-    const td = 'padding:2px 6px;text-align:right;color:#666';
-    function tagChips(b) {
-      const ages = showAges; const tagAge = Math.min(Math.max(Math.round(Number(b.median ?? b.peak)), ages[0]), ages[ages.length - 1]);
+
+    // ── 서지 정리: 원자료("수박 수영장 :안녕달 그림책", "지은이: 안녕달", "글·그림 ;윤수정 옮김")를 사람이 읽는 꼴로 ──
+    // 제목: 앞 괄호 관제는 풀어 쓰고("(코믹) 메이플스토리" → "코믹 메이플스토리"), ':' 뒤는 부제, '=' 뒤 대등 표제(영문 등)는 버린다
+    function splitTitle(raw) {
+      let t = String(raw || '').trim().replace(/^\(([^)]*)\)\s*/, '$1 ');
+      const k = t.indexOf(':');
+      let main = k > 0 ? t.slice(0, k) : t, sub = k > 0 ? t.slice(k + 1) : '';
+      const dropEq = (s) => { const j = s.indexOf('='); return (j > 0 ? s.slice(0, j) : s).trim(); };
+      main = dropEq(main) || String(raw || '').trim(); sub = dropEq(sub);
+      return { main, sub };
+    }
+    // 저자: 칸마다 "이름 역할"로 맞추고(글: 양대승 → 양대승 글), 역할 말은 몇 가지로 통일, 감수·해설·기획은 다른 이름이 있으면 뺀다
+    const ROLE = { '지은이': '지음', '지음': '지음', '저': '지음', '저자': '지음', '작': '지음', '글쓴이': '글', '글': '글', '그린이': '그림', '그림': '그림',
+      '옮긴이': '옮김', '옮김': '옮김', '번역': '옮김', '역자': '옮김', '역': '옮김', '엮은이': '엮음', '엮음': '엮음', '편저': '엮음', '편': '엮음',
+      '원작': '원작', '만화': '만화', '쓰고': '글', '사진': '사진', '동시': '동시', '감수': '감수', '해설': '해설', '기획': '기획', '구성': '구성' };
+    const RW = Object.keys(ROLE).sort((a, b) => b.length - a.length).join('|');
+    const ROLES_RE = `(?:${RW})(?:\\s*[·/ ]\\s*(?:${RW}))*`;
+    const MINOR = new Set(['감수', '해설', '기획', '구성']);
+    const ORDER = ['지음', '글', '그림', '만화', '사진', '동시', '원작', '엮음', '옮김', '감수', '해설', '기획', '구성'];
+    function normRole(r) {
+      const rs = [...new Set(String(r).split(/\s*[·/ ]\s*/).map((x) => ROLE[x]).filter(Boolean))];
+      rs.sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+      return rs;
+    }
+    function credits(raw) {
       const out = [];
-      if (b.kdc2n) out.push(`<a class="badge tag" href="${base}/age/${tagAge}?kdc2=${esc(b.kdc2)}">${esc(b.kdc1n)} › ${esc(b.kdc2n)}</a>`);
-      if (b.form) out.push(`<a class="badge tag" href="${base}/age/${tagAge}?form=${encodeURIComponent(b.form)}">${esc(b.form)}</a>`);
-      (b.topics || []).forEach((t) => { const i = topics.indexOf(t); if (i >= 0) out.push(`<a class="badge tag topic" href="${base}/age/${tagAge}?topic=${i}">${esc(t)}</a>`); });
-      if (b.pubn) out.push(`<a class="badge tag" href="${base}/age/${tagAge}?pub=${encodeURIComponent(b.pubn)}">${esc(b.pubn)}</a>`);
-      (b.flags || []).forEach((t) => out.push(`<a class="badge tag flag" href="${base}/age/${tagAge}?flag=${flagTags.indexOf(t)}">${esc(t)}</a>`));
-      return out.join('');
-    }
-    // 책소개 키워드: 데이터는 그대로 두고 표시할 때만 뻔한 잡음을 거른 뒤 가중치 상위 15개만 보여 준다
-    // 거르는 것: URL 조각(www·http·.com 등), 한 글자, "6장"·"2014년" 같은 숫자 조각, 저자·옮긴이·출판사 이름과 같은 말
-    const KW_SHOW = 15;
-    const KW_ROLES = new Set(['글', '그림', '글그림', '지음', '옮김', '엮음', '감수', '사진', '기획', '구성', '편', '저', '역', '著', '譯', '원작', '각색', '번역']);
-    function kwClean(b) {
-      const ns = (x) => String(x || '').replace(/[\s·.,;:()\[\]/]+/g, '').toLowerCase();
-      // 이름 낱말과 붙어 있는 두 낱말("구도 노리코" → 구도, 노리코, 구도노리코), 출판사 전체 이름
-      const names = new Set([ns(b.publisher), ns(b.pubn)]);
-      String(b.authors || '').split(';').forEach((part) => {
-        const tk = part.split(/[\s·,:()\[\]/]+/).map(ns).filter((t) => t && !KW_ROLES.has(t));
-        tk.forEach((t, i) => { names.add(t); if (i + 1 < tk.length) names.add(t + tk[i + 1]); });
+      String(raw || '').split(/\s*[;|,]\s*/).forEach((seg) => {
+        seg = seg.trim(); if (!seg) return;
+        let name = seg, roles = [];
+        let m = seg.match(new RegExp(`^(${ROLES_RE})\\s*:\\s*(.+)$`));
+        if (m) { roles = normRole(m[1]); name = m[2]; }
+        else if ((m = seg.match(/^([^:]{1,12}):\s*(.+)$/))) { name = m[2]; roles = [m[1].trim()]; }   // "캐릭터 원작: 이빈" 같은 그 밖의 역할 말은 그대로 뒤에
+        else if ((m = seg.match(new RegExp(`^(.+?)\\s+(${ROLES_RE})$`)))) { name = m[1]; roles = normRole(m[2]); }
+        else if ((m = seg.match(new RegExp(`^(${ROLES_RE})$`)))) return;   // 이름 없이 역할만
+        name = name.replace(new RegExp(`\\s*[\\[(](?:${RW})[\\])]\\s*$`), '').trim();
+        if (name) out.push({ name, roles });
       });
-      return (Array.isArray(b.kw) ? b.kw : []).filter(([w]) => {
-        const t = String(w || '').trim(), k = ns(t);
-        if (k.length < 2) return false;
-        if (/www|https?|\.(com|net|kr|org)|html?$/i.test(t)) return false;
-        if (/^\d+\s*(장|년|권|쪽|부|회)?$/.test(t)) return false;
-        return !names.has(k);
-      }).slice(0, KW_SHOW);
+      // 감수·해설·기획은 글·그림 쪽 이름(옮긴이 말고)이 따로 있을 때만 뺀다
+      const creator = out.some((c) => !c.roles.length || c.roles.some((r) => !MINOR.has(r) && r !== '옮김'));
+      let list = creator ? out.filter((c) => !c.roles.length || c.roles.some((r) => !MINOR.has(r))) : out;
+      // 이름만 하나(지음·글·그림 역할)면 역할 말 없이 이름만
+      if (list.length === 1 && list[0].roles.every((r) => r === '지음' || r === '글' || r === '그림')) return list[0].name;
+      const more = list.length > 3; list = list.slice(0, 3);
+      return list.map((c) => c.roles.length ? `${c.name} ${c.roles.join('·')}` : c.name).join(', ') + (more ? ' 외' : '');
     }
-    function kwBlock(b) {
-      const kw = kwClean(b);
-      const head = `<h3 style="font-size:14px;margin:16px 0 4px">책소개 키워드 <span class="sub" style="margin:0;font-weight:400">${kw.length ? '정보나루 책소개·서평에서 추출, 가중치 순' : ''}</span></h3>`;
-      if (!kw.length) return head + '<p class="sub" style="font-size:12px;margin:0">등록된 책소개가 없어 키워드가 없습니다(전집은 대부분 그렇습니다). 주제는 제목·분류 기호로 추정했습니다.</p>';
-      const max = kw[0][1] || 1;
-      return head + `<div class="kwcloud">${kw.map(([w, g]) => `<a class="${g >= max * 0.3 ? 'big' : ''}" href="${base}/search?q=${encodeURIComponent(w)}" style="color:inherit;text-decoration:none" title="가중치 ${g}">${esc(w)}</a>`).join('')}</div>`;
+    // 표지: 작은 썸네일 주소를 큰 표지 주소로 (실패하면 원래 주소로 돌아간다)
+    function bigCover(u) {
+      u = String(u || '');
+      if (/bookthumb-phinf\.pstatic\.net/.test(u)) return u.replace(/([?&])type=[^&]*&?/, '$1').replace(/[?&]$/, '');
+      if (/image\.aladin\.co\.kr\/product\//.test(u)) return u.replace(/\/(cover|coversum|cover200)\//, '/cover500/').replace(/^http:/, 'https:');
+      if (/shopping-phinf\.pstatic\.net/.test(u) && !/[?&]type=/.test(u)) return u + '?type=w300';
+      return u;
     }
-    // 선택한 도서관이 이 책을 가졌나 (없으면 상세의 도서관 버튼은 비활성). 도서관을 안 골랐으면 undefined
+    // 나이 표기: 첫 칸(1)은 목록처럼 "0~1세"
+    const ageLabel = (a) => labels[String(a)] ?? `${a}세`;
+    const spanLabel = (lo, hi) => lo === hi ? ageLabel(lo) : `${lo === 1 && labels['1'] === '0~1세' ? 0 : lo}~${hi}세`;
+    const bandLabel = (band) => labels['1'] === '0~1세' ? String(band || '').replace(/^1세$/, '0~1세').replace(/^1~/, '0~') : String(band || '');
+
+    // 태그 최대 5개: 형태 1, 주제 2, 성격 2 (분류는 빼고 출판사는 머리 줄 링크로)
+    function tagAgeOf(b) { return Math.min(Math.max(Math.round(Number(b.median ?? b.peak)), showAges[0]), showAges[showAges.length - 1]); }
+    function tagChips(b) {
+      const tagAge = tagAgeOf(b), out = [];
+      if (b.form && b.form !== '기타') out.push(`<a class="badge tag" href="${base}/age/${tagAge}?form=${encodeURIComponent(b.form)}">${esc(b.form)}</a>`);
+      (b.topics || []).filter((t) => topics.includes(t)).slice(0, 2).forEach((t) => out.push(`<a class="badge tag topic" href="${base}/age/${tagAge}?topic=${topics.indexOf(t)}">${esc(t)}</a>`));
+      (b.flags || []).filter((t) => flagTags.includes(t)).slice(0, 2).forEach((t) => out.push(`<a class="badge tag flag" href="${base}/age/${tagAge}?flag=${flagTags.indexOf(t)}">${esc(t)}</a>`));
+      return out.slice(0, 5).join('');
+    }
+    // 선택한 도서관이 이 책을 가졌나 (없으면 표지 아래 도서관 버튼은 비활성). 도서관을 안 골랐으면 undefined
     function heldBy(b) { const lib = window.AgeShelfLib.get(); return lib ? (b.libs || []).includes(lib.code) : undefined; }
+
     function render(b) {
-      document.title = `${b.title} · AgeShelf`;
-      const cents = b.cents || [], fits = b.fits || [], pops = b.pops || [];
-      // 막대·표는 1~10세만 보인다(BI = 그 나이들의 자료 위치). 비중·적합도 계산은 1~13세 전체 그대로
+      const { main, sub } = splitTitle(b.title);
+      document.title = `${main} · AgeShelf`;
+      const cents = b.cents || [], fits = b.fits || [], obs = b.obs || [], prof = b.prof || [], loans = b.loans || [];
+      // 그 나이 추천 후보인가: export 의 elig 비트(실제 순위가 있는 나이). 예전 조각이면 문턱으로 다시 판정
+      const elig = (i) => b.elig != null ? ((b.elig >> i) & 1) === 1 : (obs[i] && (cents[i] ?? 0) >= centMin && loans[i] >= minLoans);
+      // 가장 잘 맞는 나이: 비중(막대)이 가장 큰 나이 ~ 적합도가 가장 큰 나이 (같으면 한 칸). 1~13세 전체에서 찾는다
+      const argmax = (arr) => arr.reduce((bi, v, i) => (obs[i] && (bi < 0 || v > arr[bi]) ? i : bi), -1);
+      const iBar = argmax(prof), iFit = argmax(cents);
+      const has = iBar >= 0 && iFit >= 0;
+      const lo = has ? Math.min(iBar, iFit) : -1, hi = has ? Math.max(iBar, iFit) : -1;
+      const inBest = (i) => has && i >= lo && i <= hi;
+      const best = has ? spanLabel(profAges[lo], profAges[hi]) : '';
       const BI = barAges.map((a) => profAges.indexOf(a)).filter((i) => i >= 0);
-      const max = Math.max(...BI.map((i) => b.prof[i]), 1e-9);
-      const bestIdx = cents.length ? cents.indexOf(Math.max(...cents)) : -1;
-      const elig = (i) => (cents[i] ?? 0) >= centMin && b.loans[i] >= minLoans;
-      const bars = BI.map((i) => `<i class="${i === bestIdx ? 'on ' : ''}${b.obs[i] ? '' : 'miss'}" style="height:${Math.max(4, Math.round(100 * b.prof[i] / max))}%" title="${profAges[i]}세 ${(100 * b.prof[i]).toFixed(1)}% · ${b.loans[i].toLocaleString()}건 · 적합도 ${Math.floor((cents[i] ?? 0) * 100)}%"></i>`).join('');
-      const axis = BI.map((i) => `<span>${profAges[i]}세</span>`).join('');
-      const row = (name, cells) => `<tr><th style="${th}">${name}</th>${cells.join('')}</tr>`;
-      const cols = (arr, f) => BI.map((i) => f(arr[i], i));
-      const table = [
-        row('나이', BI.map((i) => `<td style="${td}">${profAges[i]}</td>`)),
-        row('대출', cols(b.loans, (v, i) => `<td style="${td}">${b.obs[i] ? v.toLocaleString() : '0'}</td>`)),
-        row('연령 적합도', cols(cents, (v) => `<td style="${td}${v >= centMin ? ';font-weight:600;color:var(--accent2)' : ''}">${Math.floor((v ?? 0) * 100)}%</td>`)),
-        row(`적합도 점수(${wCent})`, cols(cents, (v) => `<td style="${td}">${((v ?? 0) * wCent).toFixed(1)}</td>`)),
-        row(`인기 점수(${wPop})`, cols(pops, (v, i) => `<td style="${td}">${b.obs[i] ? Number(v).toFixed(1) : '–'}</td>`)),
-        row('<b>추천도(100)</b>', cols(fits, (v, i) => `<td style="${td}${elig(i) ? ';font-weight:700;color:var(--accent)' : ''}">${elig(i) ? Number(v).toFixed(1) : '–'}</td>`)),
-      ].join('');
+      const max = Math.max(...BI.map((i) => prof[i] || 0), 1e-9);
+      const bars = BI.map((i) => `<i class="${inBest(i) ? 'on' : ''}${obs[i] ? '' : ' miss'}" style="height:${Math.max(3, Math.round(100 * (prof[i] || 0) / max))}%" title="${ageLabel(profAges[i])} · ${obs[i] ? `대출 ${loans[i].toLocaleString()}건 · 적합도 ${Math.floor((cents[i] ?? 0) * 100)}%` : '자료 없음'}"></i>`).join('');
+      const axis = BI.map((i) => `<span class="${inBest(i) ? 'on' : ''}">${ageLabel(profAges[i])}</span>`).join('');
+      const legend = !has ? '' : iBar === iFit
+        ? `<span class="sw"></span>가장 잘 맞는 나이: 막대도 적합도도 가장 높은 ${ageLabel(profAges[iBar])}`
+        : `<span class="sw"></span>가장 잘 맞는 나이: ${iBar < iFit ? `막대가 가장 높은 ${ageLabel(profAges[iBar])}부터 적합도가 가장 높은 ${ageLabel(profAges[iFit])}까지` : `적합도가 가장 높은 ${ageLabel(profAges[iFit])}부터 막대가 가장 높은 ${ageLabel(profAges[iBar])}까지`}`;
+      const summary = [b.band ? `<b>${esc(bandLabel(b.band))}</b> 아이들이 많이 빌립니다.` : '', has ? `<b class="fit">${esc(best)}</b> 무렵에 가장 잘 맞습니다.` : ''].filter(Boolean).join(' ');
+      // 저자 · 출판사(출판사 필터 링크) · 연도
+      const pubName = b.pubn || (b.publisher && !/정보 없음/.test(b.publisher) ? b.publisher : '');
+      const by = [esc(credits(b.authors)), pubName ? (b.pubn ? `<a href="${base}/age/${tagAgeOf(b)}?pub=${encodeURIComponent(b.pubn)}" title="이 출판사 책 보기">${esc(pubName)}</a>` : esc(pubName)) : '', esc(String(b.year || '').trim())]
+        .filter(Boolean).join(' · ');
+      const rows = BI.map((i) => `<tr class="${inBest(i) ? 'on' : ''}"><td>${ageLabel(profAges[i])}</td>`
+        + (obs[i] ? `<td>${loans[i].toLocaleString()}</td><td>${Math.floor((cents[i] ?? 0) * 100)}%</td>` : '<td class="na">–</td><td class="na">–</td>')
+        + (obs[i] && elig(i) ? `<td class="rec">${Number(fits[i]).toFixed(1)}</td>` : '<td class="na">–</td>') + '</tr>').join('');
+      const cover = b.cover ? `<img class="cover" src="${esc(bigCover(b.cover))}" data-small="${esc(b.cover)}" alt="" onerror="if(this.dataset.small&&this.src!==this.dataset.small){this.src=this.dataset.small}">` : '<div class="cover"></div>';
       root.innerHTML = `
-      <div class="card detail">
-        <div>${b.cover ? `<img class="cover" style="width:120px;height:165px" src="${esc(b.cover)}" alt="">` : '<div class="cover" style="width:120px;height:165px"></div>'}
-          ${window.AgeShelfActs(b.isbn13, b.title, heldBy(b))}</div>
-        <div>
-          <h2>${esc(b.title)}</h2>
-          <div class="meta">${esc(b.authors)} · ${esc(b.publisher)} · ${esc(b.year)} · ISBN ${esc(b.isbn13)}</div>
-          <div class="badges">
-            <span class="badge band">추천 연령 ${esc(b.band)}</span>
-            <span class="badge">중앙 ${Number(b.median ?? b.peak).toFixed(1)}세</span>
-            <span class="badge">가장 많이 고른 나이 ${labels[String(b.peak)] ?? b.peak + '세'}</span>
-            <span class="badge">분포 폭 ${Number(b.spread).toFixed(1)}세</span>
-            <span class="badge"${b.skew ? ` title="치우친 정도(왜도) ${Number(b.skew).toFixed(2)}"` : ''}>${esc(b.shape)}</span>
-            ${b.picture && b.form !== '그림책' ? '<span class="badge pic">그림책</span>' : ''}
-          </div>
-          <div class="badges" style="margin-top:6px">${tagChips(b)}</div>
-          <h3 style="font-size:14px;margin:16px 0 4px">나이별 대출 비중</h3>
-          <div class="bars" style="height:80px">${bars}</div><div class="axis">${axis}</div>
-          <div class="tbl"><table>${table}</table></div><p class="sub" style="font-size:12px;margin:4px 0 0">표는 옆으로 밀어 볼 수 있습니다. 나이마다 회원 수가 달라 그 차이를 보정한 비중입니다. 막대와 표는 ${barAges[0]}~${barAges[barAges.length - 1]}세만 보여 주지만, 비중·적합도는 ${profAges[0]}~${profAges[profAges.length - 1]}세 대출을 모두 넣어 계산합니다.</p>
-          <p class="sub" style="font-size:12px;margin-top:8px"><b>추천도</b>(100점) = 적합도 점수(${wCent} × 연령 적합도) + 인기 점수(${wPop}점 만점, 그 나이 대출 건수를 로그로 줄여 그 나이에서 가장 많이 빌린 책과 비교한 값)입니다. 나이마다 그 나이 최고 기록을 기준으로 환산해 나이끼리 비교할 수 있습니다. 적합도 ${Math.round(centMin * 100)}% 미만이거나 대출 ${minLoans}건 미만인 나이는 후보에서 빠집니다(–). <b>연령 적합도</b>는 이 책 독자 분포에서 그 나이가 중앙에 얼마나 가까운지(중앙 100%, 양 끝 0%)입니다. <a href="${base}/about#terms" style="color:var(--accent2)">용어 풀이 ▸</a></p>
-          ${kwBlock(b)}
-          ${b.detail ? `<p style="font-size:13px"><a href="${esc(b.detail)}" target="_blank" rel="noopener" style="color:var(--accent2)">정보나루 도서 상세 →</a></p>` : ''}
+      <section class="bd-card bd-head">
+        <div class="bd-cover">${cover}${window.AgeShelfActs(b.isbn13, b.title, heldBy(b))}</div>
+        <div class="bd-info">
+          <h2>${esc(main)}</h2>${sub ? `<div class="st">${esc(sub)}</div>` : ''}
+          <div class="by">${by}</div>
         </div>
-      </div>
-      <section id="holdings" class="card" style="grid-template-columns:minmax(0,1fr);max-width:760px;margin-top:12px" hidden>
-        <div><h3 style="font-size:15px;margin:0 0 6px">소장 도서관 <span id="holdCount" class="sub" style="margin:0"></span></h3>
-        <p class="sub" style="font-size:12px;margin:0 0 8px">소장 여부는 도서관정보나루 자료(수집 시점, ISBN 기준)라 이미 폐기됐거나 다른 분관으로 옮긴 책이 남아 있는 등 실제와 다를 수 있습니다. 도서관 이름을 누르면 그 도서관 홈페이지에서 이 책을 검색한 결과(자료실·청구기호·대출 가능 여부)가 새 탭에 열립니다. <span title="검색 결과로 바로 연결">↗</span> 표시가 없는 곳은 홈페이지(또는 검색 페이지)가 열리고 제목이 복사되니 검색창에 붙여 넣으세요. <button class="chip" id="holdNear" type="button">내 위치에서 가까운 순</button></p>
-        <div id="holdList" style="font-size:13px"></div></div>
-      </section>`;
+        <div class="bd-sum">
+          ${summary ? `<p>${summary}</p>` : ''}
+          <div class="badges">${tagChips(b)}</div>
+        </div>
+      </section>
+      <section class="bd-card">
+        <h3>나이별 대출 비중</h3>
+        <div class="bd-bars">${bars}</div><div class="bd-axis">${axis}</div>
+        ${legend ? `<p class="bd-legend">${legend}</p>` : ''}
+      </section>
+      <section id="holdings" class="bd-card">
+        <div class="bd-hhead"><h3>소장 도서관 <span id="holdCount" class="sub"></span></h3><button class="chip" id="holdNear" type="button" title="내 위치에서 가까운 도서관부터" hidden>가까운 순</button></div>
+        <div id="holdList"><p class="bd-note" style="margin:0">불러오는 중…</p></div>
+        <p class="bd-note" id="holdNote" hidden>정보나루 수집 시점 자료라 실제 소장과 다를 수 있습니다. ↗는 이 책 검색 결과로, 나머지는 제목을 복사하고 도서관 페이지를 엽니다.</p>
+      </section>
+      <section class="bd-card">
+        <details class="bd-num"><summary>나이별 숫자 보기</summary>
+          <table><thead><tr><th>나이</th><th>대출</th><th>적합도</th><th>추천도</th></tr></thead><tbody>${rows}</tbody></table>
+          <p class="bd-note">대출은 실제 건수이고, 막대는 나이마다 회원 수가 다른 것을 보정한 비중이라 가장 높은 나이가 다를 수 있습니다. 추천도 –는 그 나이 추천 목록에 들지 않는다는 뜻입니다.</p>
+        </details>
+      </section>
+      <p class="bd-foot">ISBN ${esc(b.isbn13)}${b.detail ? ` · <a href="${esc(b.detail)}" target="_blank" rel="noopener">정보나루 도서 상세 ↗</a>` : ''} · <a href="${base}/about#terms">계산 방식 →</a></p>`;
       renderHoldings(b.libs || [], b);
     }
     async function renderHoldings(codes, b) {
-      if (!codes.length || !window.AgeShelfLib) return;
+      const listEl = document.getElementById('holdList');
+      if (!codes.length || !window.AgeShelfLib) {
+        document.getElementById('holdCount').textContent = '';
+        listEl.innerHTML = '<p class="bd-note" style="margin:0">이 책은 소장 도서관 정보가 없습니다(수집하지 않았거나 가진 곳이 없음).</p>';
+        return;
+      }
       const dir = await window.AgeShelfLib.directory(base); const set = new Set(codes);
-      let libs = dir.libs.filter((l) => set.has(l.code)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-      const sec = document.getElementById('holdings'); if (!sec) return; sec.hidden = false;
-      document.getElementById('holdCount').textContent = `${libs.length}곳`;
+      // 기본 순서: 시도 코드순(서울·부산·대구…), 그 안은 이름순
+      let libs = dir.libs.filter((l) => set.has(l.code)).sort((a, b) => String(a.region).localeCompare(String(b.region)) || a.name.localeCompare(b.name, 'ko'));
+      document.getElementById('holdCount').textContent = `${libs.length.toLocaleString()}곳`;
+      document.getElementById('holdNote').hidden = false;
+      const near = document.getElementById('holdNear'); near.hidden = false;
       const mine = window.AgeShelfLib.get();
       const draw = (sorted, withDist) => {
-        const byRegion = {}; sorted.forEach((l) => { (byRegion[l.region] ??= []).push(l); });
+        // 시도 코드('11','21'…)는 숫자 모양이라 일반 객체는 키를 숫자순으로 다시 늘어놓는다 → Map 으로 넣은 순서(가까운 순)를 지킨다
+        const byRegion = new Map(); sorted.forEach((l) => { if (!byRegion.has(l.region)) byRegion.set(l.region, []); byRegion.get(l.region).push(l); });
         // 시도별로 접어 두고, 고른 도서관이 있는 시도(가까운 순이면 가장 가까운 시도, 시도가 하나면 그 시도)만 펼친다
-        const regs = Object.keys(byRegion);
+        const regs = [...byRegion.keys()];
         const openR = withDist ? regs[0] : regs.length === 1 ? regs[0] : (mine ? (libs.find((l) => l.code === mine.code)?.region ?? '') : '');
-        document.getElementById('holdList').innerHTML = Object.entries(byRegion).map(([r, ls]) => `
+        listEl.innerHTML = [...byRegion.entries()].map(([r, ls]) => `
           <details class="hreg"${r === openR ? ' open' : ''}><summary><b>${esc(regionNames[r] || r)}</b> <span class="sub" style="margin:0">${ls.length}곳</span></summary>
           <div class="badges">${ls.map((l) => { const k = window.AgeShelfLib.link(l, b.isbn13, b.title); return `<a class="badge${mine && mine.code === l.code ? ' band' : ''}" href="${k.href ? esc(k.href) : '#'}" ${k.href ? 'target="_blank" rel="noopener"' : ''} data-copy="${k.direct || !k.href ? '' : '1'}" ${k.post ? `data-post="${esc(k.post)}"` : ''} title="${esc(l.addr)}${l.hours ? ' · ' + esc(l.hours) : ''}${k.direct ? ' · 이 책 검색 결과로 이동' : k.href ? ' · 제목을 복사하고 도서관 페이지를 엽니다' : ''}">${esc(l.name)}${k.direct ? ' <span style="opacity:.6">↗</span>' : ''}${withDist && l.d != null ? ` · ${l.d.toFixed(1)}km` : ''}</a>`; }).join('')}</div></details>`).join('');
-        document.querySelectorAll('#holdList a[data-copy="1"]').forEach((a) => a.addEventListener('click', () => window.AgeShelfLib.copyTitle(b.title)));
-        document.querySelectorAll('#holdList a[data-post]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.AgeShelfLib.submitPost(a.dataset.post, b.isbn13, b.title); }));
+        listEl.querySelectorAll('a[data-copy="1"]').forEach((a) => a.addEventListener('click', () => window.AgeShelfLib.copyTitle(b.title)));
+        listEl.querySelectorAll('a[data-post]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.AgeShelfLib.submitPost(a.dataset.post, b.isbn13, b.title); }));
       };
       draw(libs, false);
-      document.getElementById('holdNear')?.addEventListener('click', () => {
+      near.addEventListener('click', () => {
         if (!navigator.geolocation) return alert('이 브라우저는 위치를 지원하지 않습니다.');
         navigator.geolocation.getCurrentPosition((pos) => {
           const { latitude: la, longitude: lo } = pos.coords;
           libs = libs.map((l) => ({ ...l, d: (l.lat && l.lon) ? window.AgeShelfLib.dist(la, lo, l.lat, l.lon) : null })).sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9));
           draw(libs, true);
+          near.classList.add('on');
         }, () => alert('위치를 가져오지 못했습니다.'));
       });
     }
