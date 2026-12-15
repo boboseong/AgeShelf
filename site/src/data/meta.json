@@ -1,6 +1,6 @@
 {
  "generated": "2026-12-16",
- "build": "20261216065241",
+ "build": "20261216085029",
  "sample": false,
  "ages": [
   1,
@@ -47,8 +47,8 @@
   9,
   10
  ],
- "n_books_total": 78724,
- "n_books_site": 1703,
+ "n_books_total": 91619,
+ "n_books_site": 1743,
  "site_min_total": 30,
  "cent_min": 0.3,
  "min_loans": 30,
@@ -234,7 +234,8 @@
    2024,
    2025
   ],
-  "min_libs": 10
+  "min_libs": 10,
+  "cent_min": 0.5
  },
  "holdings": {
   "regions": [
@@ -256,11 +257,11 @@
    "38",
    "39"
   ],
-  "n_books": 60261,
+  "n_books": 60270,
   "n_libs": 1620,
   "by_region": {
    "11": 59586,
-   "21": 57616,
+   "21": 57625,
    "22": 58810,
    "23": 57576,
    "24": 55811,

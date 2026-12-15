@@ -13,7 +13,7 @@ const wCent: number = m.w_cent ?? 50;
 const wPop: number = m.w_pop ?? 50;
 const years: number[] = m.years ?? [];
 const yearMin: number = m.year_min_loans ?? 30;
-const perlib: { years: number[]; min_libs: number } | null = m.perlib ?? null;
+const perlib: { years: number[]; min_libs: number; cent_min?: number } | null = m.perlib ?? null;
 const plSpan = perlib ? `${perlib.years[0]}~${perlib.years[perlib.years.length - 1]}년` : '';
 const holdings = m.holdings ?? { regions: [], n_libs: 0 };
 const regionNames: Record<string, string> = m.region_names ?? {};
@@ -100,7 +100,7 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
         <dd>
           {plSpan}에 그 나이 아이들이 빌린 횟수를 <b>그 책을 가진 전국 도서관 수</b>로 나눈 순서입니다(소장한 도서관 100곳당 1년에 빌린 횟수).
           대출순은 많이 비치된 책이 유리한데, 여기서는 덜 비치됐어도 있는 곳에서 자주 빌려 가는 책이 올라옵니다.
-          소장 도서관 {perlib.min_libs}곳 이상인 책만 싣고{perlib.min_libs < 150 ? '(소장 150곳 미만 희귀 도서는 3년 모두 대출이 잡힌 책만)' : ''}, 여러 권을 한꺼번에 빌려 가는 전집은 따로 모았습니다.
+          {perlib.cent_min ? `연령 적합도 ${Math.round(perlib.cent_min * 100)}% 이상이고 ` : ''}소장 도서관 {perlib.min_libs}곳 이상인 책만 싣고{perlib.min_libs < 150 ? '(소장 150곳 미만 희귀 도서는 3년 모두 대출이 잡힌 책만)' : ''}, 여러 권을 한꺼번에 빌려 가는 전집은 따로 모았습니다.
           같은 책의 여러 판은 대출도 소장도 판마다 더해서 셉니다.
         </dd>
       </>}

@@ -18,7 +18,8 @@
            '돌더지야 어디로 갈까?'(네 권 모두 같은 156곳 소장)가 4배로 잡혀 6세 1위가 됐다. 합으로 나누면 권·판마다의 평균이 된다.
            연수 = 창 안에서 '시작 해' 이후의 해 수(1~WINDOW). 시작 해 = min(판들의 가장 이른 출간 연도, 연도 자료에 처음 나온 해).
            시작한 해도 1년으로 세므로 신간은 낮게 잡힌다(소장도 지금 시점이라 대출 당시보다 많다 — 같은 방향).
-  자격     사이트 수록(총 대출 30건 이상) · 대표 판의 그 나이 연령 적합도 20% 이상('많이 빌린 책'과 같은 문턱) · 소장 하한 이상.
+  자격     사이트 수록(총 대출 30건 이상) · 대표 판의 그 나이 연령 적합도 50% 이상(PERLIB_CENT_MIN, 2026-12-16 사용자 결정:
+           20%로는 소장이 적은 초등 책이 유아 나이 상위에 올라옴) · 소장 하한 이상.
   묶음     set = 전집, book = 그 밖의 책(낱권). 따로 줄을 세운다 — 전집은 소장이 적고 여러 권을 한꺼번에 빌려 가서, 섞으면
            2~4세 상위 100권의 90% 이상을 차지한다.
            형태 태그 '전집'(ISBN 부가기호의 발행형태 4)은 '시리즈·다권본' 전체라 사이트 도서의 58%이고 100층짜리 집·이지은
@@ -57,7 +58,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_years import POP_CENT_MIN, SITE_MIN_TOTAL, clean_years, prep_long, year_cutoffs  # noqa: E402
+from build_years import SITE_MIN_TOTAL, clean_years, prep_long, year_cutoffs  # noqa: E402
 from groups import build_groups  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -66,6 +67,7 @@ PROC = ROOT / "data" / "processed"
 
 WINDOW = 3                  # 합치는 최근 연도 수 (한 해만 쓰면 상위 100권이 해마다 절반쯤 바뀐다)
 LIBS_MIN = 150              # 소장 도서관 수 하한 (사용자 결정 2026-11-19)
+PERLIB_CENT_MIN = 0.5       # 이 탭만의 연령 적합도 문턱 (사용자 결정 2026-12-16. 많이 빌린 책은 20% 그대로)
 RARE_MIN = 10               # 희귀 도서 하한: 소장 RARE_MIN~(하한-1)곳 책은 창의 모든 해가 관측된 책만 더한다 (PLAN 11-10, 11-11: 50 → 10)
 RARE_SAFE_LIBS = 50         # 이 아래 희귀 도서만 '다른 판보다 소장이 훨씬 적은 책' 검사를 한다 (50~149곳은 검사 없음, PLAN 11-11)
 SUSPECT_RATIO = 3.0         # 같은 제목 다른 ISBN 의 소장이 이 배수 이상이면 소장이 덜 잡힌 것으로 보고 뺀다
@@ -246,9 +248,9 @@ def build(long: pd.DataFrame, bm: pd.DataFrame, cent: pd.Series, grp: pd.DataFra
         d = d.sort_values(["work", "loan3", "isbn13"], ascending=[True, False, True])
         w = d.groupby("work", sort=False).agg(isbn13=("isbn13", "first"), n_ed=("isbn13", "size"),
                                               loan3=("loan3", "sum"), **{f"y{y}": (y, "sum") for y in cols}).reset_index()
-        # 사이트 색인이 적합도를 소수 둘째 자리로 싣고 그 값으로 20% 문턱을 보므로 같은 값으로 판정한다 (build_years 와 동일)
+        # 사이트 색인이 적합도를 소수 둘째 자리로 싣고 그 값으로 문턱을 보므로 같은 값으로 판정한다 (build_years 와 동일)
         w["cent"] = pd.Series(cent.reindex(pd.MultiIndex.from_arrays([[a] * len(w), w.isbn13])).values, index=w.index).round(2)
-        w = w[w.cent >= POP_CENT_MIN].copy()
+        w = w[w.cent >= PERLIB_CENT_MIN].copy()
         w["loan_rank"] = w.loan3.rank(ascending=False, method="min").astype(int)
         w["libs"] = w.work.map(libs)
         w["n_hold"] = w.work.map(wl.n_hold)

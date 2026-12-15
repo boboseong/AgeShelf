@@ -1,6 +1,7 @@
 """도서×연령 행렬 → 연령 분포·중심도·집중도·점수 → data/processed/books_metrics.parquet / csv
 
-실행: python scripts/build_metrics.py [--slice all] [--in loans_long.parquet --in loans_long_kdc.parquet]
+실행: python scripts/build_metrics.py [--slice all] [--in loans_long.parquet --in loans_long_kdc.parquet] [--out-dir 경로]
+      기본 입력 = 무분할(loans_long) + 분야별 보충 1~8세(loans_long_kdc) + 9~13세(loans_long_kdc913, 2026-12-16)
 
 v3 점수 설계 (PLAN.md 2-8)
   정규화   W[b,a] = L[b,a] / T[a]^γ  (γ=1: lift 곡선과 같은 모양. 0.75가 통념 권장연령과 근소하게 더 맞지만 정의의 명료성을 택함)
@@ -315,13 +316,15 @@ def build(long: pd.DataFrame, cells: pd.DataFrame | None = None, shrink_m: float
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--in", dest="inp", action="append", default=None,
-                    help="loans_long*.parquet (여러 번 지정하면 합집합으로 병합, 기본: loans_long.parquet + loans_long_kdc.parquet)")
+                    help="loans_long*.parquet (여러 번 지정하면 합집합으로 병합, 기본: loans_long + loans_long_kdc + loans_long_kdc913)")
+    ap.add_argument("--out-dir", default=None, help="결과를 쓸 곳(기본 data/processed). 전후 비교용 임시 계산에 씀")
     ap.add_argument("--slice", default="all")
     ap.add_argument("--shrink", type=float, default=SHRINK_M)
     ap.add_argument("--no-denoise", action="store_true")
     args = ap.parse_args()
     inputs = [Path(p) for p in args.inp] if args.inp else \
-             [p for p in (PROC / "loans_long.parquet", PROC / "loans_long_kdc.parquet") if p.exists()]
+             [p for p in (PROC / "loans_long.parquet", PROC / "loans_long_kdc.parquet", PROC / "loans_long_kdc913.parquet")
+              if p.exists()]
     longs, cell_frames = [], []
     for inp in inputs:
         df = pd.read_parquet(inp)
@@ -347,10 +350,12 @@ def main():
     books, ranks = build(long, cells, args.shrink, do_denoise=not args.no_denoise)
 
     tag = "" if args.slice == "all" else f"_{args.slice}"
-    books.to_parquet(PROC / f"books_metrics{tag}.parquet", index=False)
-    books.to_csv(PROC / f"books_metrics{tag}.csv", index=False, encoding="utf-8-sig")
-    ranks.to_parquet(PROC / f"age_ranks{tag}.parquet", index=False)
-    print(f"books: {len(books):,}  ranks: {len(ranks):,}  → {PROC}")
+    out = Path(args.out_dir) if args.out_dir else PROC
+    out.mkdir(parents=True, exist_ok=True)
+    books.to_parquet(out / f"books_metrics{tag}.parquet", index=False)
+    books.to_csv(out / f"books_metrics{tag}.csv", index=False, encoding="utf-8-sig")
+    ranks.to_parquet(out / f"age_ranks{tag}.parquet", index=False)
+    print(f"books: {len(books):,}  ranks: {len(ranks):,}  → {out}")
     print("\n중앙 나이 분포:\n" + books["median_age"].round(0).astype(int).value_counts().sort_index().to_string())
     for a in (2, 4):
         top = ranks[(ranks.age == a) & ranks.fit_rank.notna()].nsmallest(10, "fit_rank")
