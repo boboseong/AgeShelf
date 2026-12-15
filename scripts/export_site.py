@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_metrics import CENT_MIN, GAMMA, MIN_LOANS_AT_AGE, W_CENT, W_POP  # noqa: E402
 from topics import TOPIC_NAMES  # noqa: E402
 from tags import KDC1_NAME, KDC2_NAME  # noqa: E402
-from groups import build_groups  # noqa: E402
+from groups import author_alias_map, build_groups, unify_authors  # noqa: E402
 from build_years import MIN_YEAR_LOANS, hist_years  # noqa: E402
 from build_perlib import LIBS_MIN, RARE_MIN, window_years  # noqa: E402
 
@@ -502,6 +502,11 @@ def main():
     ranks = pd.read_parquet(src / "age_ranks.parquet")
     ranks = ranks[ranks.isbn13.isin(books.index)]
     print(f"수록 하한 총 대출 {SITE_MIN_TOTAL}건: {n_all:,} → {len(books):,}권")
+    # 같은 작가의 표기 변종(구도/쿠도 노리코 등)을 대표 표기로: 카드·상세·검색의 저자 문자열과 작가당 1권 키가 모두 이걸 쓴다
+    amap = author_alias_map(books.authors)
+    before = books.authors.fillna("").astype(str)
+    books["authors"] = unify_authors(books.authors, amap)
+    print(f"작가 표기 통일: 변종 {len(amap)}개 → 대표 {len(set(amap.values()))}개, 저자 칸이 바뀐 책 {(before != books.authors).sum():,}권")
     holdings_meta = {}
     if not args.years_only and not args.search_only:
         # 이전 빌드의 조각·소장 파일이 남지 않도록 비운다
@@ -532,7 +537,7 @@ def main():
         books["kw"] = ""
     books["topic_bits"] = books["topic_bits"].fillna(0).astype(int)
     books["kw"] = books["kw"].fillna("")
-    books = books.join(build_groups(books))         # ak/an 대표 작가, wk 같은 책 다른 판, sk/sn 시리즈
+    books = books.join(build_groups(books, amap={}))   # ak/an 대표 작가, wk 같은 책 다른 판, sk/sn 시리즈 (저자는 위에서 이미 통일)
     print(f"묶음: 작가 {books.ak[books.ak != ''].nunique():,}명 · 판 묶음 {books.wk.nunique():,}(도서 {len(books):,}) · 시리즈 {books.sk.nunique():,}")
     global ALL_AGES
     ALL_AGES = sorted(int(c[5:]) for c in books.columns if c.startswith("prof_"))
