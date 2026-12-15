@@ -63,17 +63,15 @@ const nBooks: number = searchMeta.n;
       const bars = profAges.map((a, k) => `<i style="height:${Math.max(6, Math.round(100 * (prof[k] || 0) / max))}%" title="${a}세 ${prof[k] || 0}%"></i>`).join('');
       const axis = profAges.map((a) => `<span>${a}</span>`).join('');
       const href = `${base}/b/?isbn=${b.isbn}`;
-      const chips = [];
-      if (b.k2 && kdc2Names[b.k2]) chips.push(`<span class="badge tag">${esc(kdc2Names[b.k2])}</span>`);
-      if (b.fm) chips.push(`<span class="badge tag">${esc(b.fm)}</span>`);
-      topics.forEach((t, i) => { if (((b.tpb || 0) >> i) & 1 && chips.length < 4) chips.push(`<span class="badge tag topic">${esc(t)}</span>`); });
+      // 배지는 나이 목록 카드와 같게 최대 4개(추천 연령 + 형태 + 주제 2, 고른 주제가 먼저). 카드 전체가 링크라 누를 수 없는 표시용
+      const tp = topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
+      const badges = window.AgeShelfBadges(b.band, b.fm, b.pic, tp, topics, { topic: state.topic, form: state.form }, false);
       const q = norm($('#q').value);
       const kwHit = q && !norm(b.title + b.authors + b.pub).includes(q) && b.kw ? b.kw.split(' ').filter((w) => norm(w).includes(q)).slice(0, 3) : [];
-      flagTags.forEach((t, i) => { if (((b.flb || 0) >> i) & 1 && chips.length < 5) chips.push(`<span class="badge tag flag">${esc(t)}</span>`); });
       return `<a class="card" href="${href}" style="grid-template-columns:1fr">
         <div><div class="title">${esc(b.title)}</div>
         <div class="meta">${esc(b.authors)} · ${esc(b.pub)} · ${esc(b.year)} · 총 대출 ${b.total.toLocaleString()}건${kwHit.length ? ` · <span style="color:var(--accent2)">키워드 일치: ${esc(kwHit.join(', '))}</span>` : ''}</div>
-        <div class="badges"><span class="badge band">추천 ${esc(b.band)}</span><span class="badge">가장 많이 고른 나이 ${labels[String(b.peak)] ?? b.peak + '세'}</span>${b.pic ? '<span class="badge pic">그림책</span>' : ''}${chips.join('')}</div>
+        ${badges}
         <div class="bars">${bars}</div><div class="axis">${axis}</div></div></a>`;
     }
     function syncChips() {

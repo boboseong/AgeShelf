@@ -64,10 +64,10 @@ const pool = Object.values(books as Record<string, any>).map((b) => ({
         const href = `${base}/b/?isbn=${b.isbn13}`;
         return `<div class="card">
           <div><a href="${href}">${b.cover ? `<img class="cover" src="${b.cover}" alt="" loading="lazy">` : '<div class="cover"></div>'}</a>${window.AgeShelfActs(b.isbn13, b.title)}</div>
-          <a href="${href}"><div class="rank">#${i + 1} · 추천도 <b>${fit.toFixed(1)}</b> · <span title="가까운 두 나이의 대출을 개월 수 비율대로 섞어 어림한 값">대출 약 ${l.toLocaleString()}건</span> · 적합도 ${Math.floor(cent * 100)}%</div>
-          <div class="title">${esc(b.title)}</div><div class="meta">${esc(b.authors)} · ${esc(b.publisher)} · ${esc(b.year)}</div>
-          <div class="badges"><span class="badge band">추천 ${esc(b.band)}</span><span class="badge">중앙 ${Number(b.median).toFixed(1)}세</span>${spec >= 2 ? '<span class="badge">이 나이에 집중</span>' : ''}${b.shape && b.shape !== '대칭' ? `<span class="badge">${esc(b.shape)}</span>` : ''}${b.picture ? '<span class="badge pic">그림책</span>' : ''}</div>
-          <div class="bars">${bars}</div><div class="axis">${axis}</div></a></div>`;
+          <div class="cbody"><a href="${href}"><div class="title">${esc(b.title)}</div><div class="meta">${esc(b.authors)} · ${esc(b.publisher)} · ${esc(b.year)}</div>
+          <div class="rank">#${i + 1} · 추천도 <b>${fit.toFixed(1)}</b> · 적합도 ${Math.floor(cent * 100)}% · <span title="가까운 두 나이의 대출을 개월 수 비율대로 섞어 어림한 값">약 ${l.toLocaleString()}번 빌림</span></div></a>
+          <div class="badges"><span class="badge band">추천 ${esc(b.band)}</span>${b.picture ? '<span class="badge pic">그림책</span>' : ''}</div>
+          <a href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a></div></div>`;
       }).join('');
     }
     $('#months').addEventListener('input', render);

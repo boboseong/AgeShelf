@@ -39,43 +39,59 @@
   }
   // 도서관당 대출 줄: b.plr 100곳당 연 대출, b.plb 소장 건수, b.pll 창의 대출 합, b.ply 연수(창 안에서 이 책이 있던 해 수),
   // b.plk 대출순(같은 창), b.plo 순위, b.pln 판 수(2 이상이면 소장 건수 = 판마다 가진 도서관 수의 합 → "(판 n개 합)"), b.plx 희귀 도서(소장 하한 아래, PLAN 11-10).
-  // 필터·토글로 목록 위치(#)가 순위와 달라지면 "전체 N위"를 함께 적는다
+  // 필터·토글로 목록 위치(#)가 순위와 달라지면 "전체 N위"를 함께 적는다. 계산 근거·대출순은 툴팁으로
   function perlibLine(b, pos, ageLabel, plYears, pct) {
     const ys = plYears.slice(-Math.max(1, b.ply || plYears.length));
     const span = ys.length > 1 ? `${ys[0]}~${ys[ys.length - 1]}년` : `${ys[0] ?? ''}년`;
     const rate = Number(b.plr).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const eds = b.pln > 1 ? `(판 ${b.pln}개 합)` : '';
-    const tip = `${span} ${ageLabel} 대출 ${Number(b.pll).toLocaleString()}건 ÷ (소장 도서관 ${Number(b.plb).toLocaleString()}곳${eds} × ${ys.length}년) × 100`;
-    return `#${pos} · 도서관 100곳당 연 <b title="${esc(tip)}">${rate}회</b>${b.plo !== pos ? ` · 전체 ${b.plo}위` : ''} · 소장 ${Number(b.plb).toLocaleString()}곳${eds}${b.plx ? ' <span title="소장 150곳 미만 희귀 도서: 3년 모두 대출이 잡힌 책만 실었습니다">(희귀)</span>' : ''}`
-      + ` · ${span} ${esc(ageLabel)} 대출 ${Number(b.pll).toLocaleString()}건(대출순 ${Number(b.plk).toLocaleString()}위) · 연령 적합도 ${pct}% (${centLabel(pct)})`;
+    const tip = `${span} ${ageLabel} 대출 ${Number(b.pll).toLocaleString()}건(대출순 ${Number(b.plk).toLocaleString()}위) ÷ (소장 도서관 ${Number(b.plb).toLocaleString()}곳${eds} × ${ys.length}년) × 100 · 연령 적합도 ${pct}%`;
+    return `#${pos} · 100곳당 연 <b title="${esc(tip)}">${rate}회</b>${b.plo !== pos ? ` · 전체 ${b.plo}위` : ''} · 소장 ${Number(b.plb).toLocaleString()}곳${b.plx ? ' <span title="소장 150곳 미만 희귀 도서: 3년 모두 대출이 잡힌 책만 실었습니다">(희귀)</span>' : ''}`;
   }
+  // 연령 적합도를 짧은 말로: 50% 이상은 "3세에 딱 맞음", 그 아래는 숫자
+  function fitWord(pct, ageLabel) {
+    const t = `연령 적합도 ${pct}%`;
+    return pct >= 50 ? `<span title="${t}">${esc(ageLabel)}에 ${centLabel(pct)}</span>` : `${esc(ageLabel)} 적합도 ${pct}%`;
+  }
+  const loansWord = (n, ageLabel) => `<span title="${esc(ageLabel)} 대출 ${Number(n).toLocaleString()}건">${Number(n).toLocaleString()}번 빌림</span>`;
+  // 카드 배지: 최대 4개 = 추천 연령 + 형태 1 + 주제 2 (고른 주제가 먼저). 태그는 누르면 필터가 걸리고, 걸린 태그를 다시 누르면 풀린다.
+  // tags=false 면 누를 수 없는 표시용(검색·개월 수 페이지)
+  window.AgeShelfBadges = function (band, form, pic, topicIdx, topics, active = {}, tags = true) {
+    const on = (f, v) => !!(active[f] && active[f].has(String(v)));
+    const tag = (f, v, text, cls) => tags
+      ? `<button type="button" class="badge tag${cls}${on(f, v) ? ' on' : ''}" data-f="${f}" data-v="${esc(v)}" aria-pressed="${on(f, v)}" title="${on(f, v) ? '필터 해제' : '이 조건으로 거르기'}">${esc(text)}</button>`
+      : `<span class="badge tag${cls}">${esc(text)}</span>`;
+    const out = [`<span class="badge band">추천 ${esc(band)}</span>`];
+    if (form && form !== '기타') out.push(tag('form', form, form, ''));
+    else if (pic) out.push('<span class="badge pic">그림책</span>');
+    const tp = topicIdx.filter((c) => topics[c]);
+    tp.sort((x, y) => on('topic', y) - on('topic', x));
+    tp.slice(0, 2).forEach((c) => out.push(tag('topic', c, topics[c], ' topic')));
+    return `<div class="badges">${out.join('')}</div>`;
+  };
   window.AgeShelfCard = function (b, opts) {
-    const { rank, age, ageLabel, profAges, base = '', kdcNames = {}, flagTags = [], topics = [], sortBy = 'fit', more = null, year = 0, histYears = [], plYears = [] } = opts;
+    const { rank, age, ageLabel, profAges, base = '', topics = [], sortBy = 'fit', more = null, year = 0, histYears = [], plYears = [], active = {} } = opts;
     const prof = window.AgeShelfProf(b.prof);
     const max = Math.max(...prof, 1);
     const bars = profAges.map((a, k) => `<i class="${a === age ? 'on' : ''}" style="height:${Math.max(6, Math.round(100 * (prof[k] || 0) / max))}%" title="${a}세 ${prof[k] || 0}%"></i>`).join('');
     const axis = profAges.map((a) => `<span>${a}</span>`).join('');
     const pct = Math.floor((b.ce ?? 0) * 100);
-    const chips = [];
-    if (b.k2 && kdcNames[b.k2]) chips.push(`<span class="badge tag" data-f="kdc2" data-v="${esc(b.k2)}">${esc(kdcNames[b.k2])}</span>`);
-    if (b.fm) chips.push(`<span class="badge tag" data-f="form" data-v="${esc(b.fm)}">${esc(b.fm)}</span>`);
-    const fl = Array.isArray(b.fl) ? b.fl : flagTags.map((_, i) => i).filter((i) => ((b.flb || 0) >> i) & 1);
     const tp = Array.isArray(b.tp) ? b.tp : topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
-    tp.slice(0, 2).forEach((c) => { if (topics[c]) chips.push(`<span class="badge tag topic" data-f="topic" data-v="${c}">${esc(topics[c])}</span>`); });
-    fl.slice(0, 2).forEach((c) => { if (flagTags[c]) chips.push(`<span class="badge tag flag" data-f="flag" data-v="${c}">${esc(flagTags[c])}</span>`); });
     const href = `${base}/b/?isbn=${esc(b.i)}`;
+    const line = year   // 연도별 대출순: 그 해 대출 건수와 전년 대비 순위 변동
+      ? `#${rank} · ${year}년 <b title="${year}년 ${esc(ageLabel)} 대출 ${Number(b.yl).toLocaleString()}건">${Number(b.yl).toLocaleString()}번</b> 빌림${yearChange(b, year, rank, histYears)}${Number(b.yr) === year ? ` · <span class="newbook" title="${year}년에 나온 책이라 그 해 대출이 일부만 잡혔습니다">${year}년 신간</span>` : ''}`
+      : sortBy === 'perlib' && b.plb   // 도서관당 대출: 소장 도서관 100곳당 연 대출
+      ? perlibLine(b, rank, ageLabel, plYears, pct)
+      : sortBy === 'cent'   // 연령 적합도순: 정렬 기준인 적합도를 굵게
+      ? `#${rank} · 연령 적합도 <b>${pct}%</b> · ${loansWord(b.ln, ageLabel)}`
+      : sortBy === 'popular'   // 많이 빌린 책(전체 기간): 대출 건수를 굵게
+      ? `#${rank} · <b>${loansWord(b.ln, ageLabel)}</b> · ${fitWord(pct, ageLabel)}`
+      : `#${rank} · 추천도 <b>${Number(b.fit).toFixed(1)}</b> · ${fitWord(pct, ageLabel)} · ${loansWord(b.ln, ageLabel)}`;
     return `<div class="card">
       <div><a href="${href}">${b.cv ? `<img class="cover" src="${esc(b.cv)}" alt="" loading="lazy">` : '<div class="cover"></div>'}</a>${window.AgeShelfActs(b.i, b.t)}</div>
-      <a href="${href}"><div class="rank">${year   // 연도별 대출순: 그 해 대출 건수와 전년 대비 순위 변동
-        ? `#${rank} · ${year}년 ${esc(ageLabel)} 대출 <b>${Number(b.yl).toLocaleString()}건</b>${yearChange(b, year, rank, histYears)} · 연령 적합도 ${pct}% (${centLabel(pct)})`
-        : sortBy === 'perlib' && b.plb   // 도서관당 대출: 소장 도서관 100곳당 연 대출
-        ? perlibLine(b, rank, ageLabel, plYears, pct)
-        : sortBy === 'cent'   // 연령 적합도순: 정렬 기준인 적합도를 앞에 굵게
-        ? `#${rank} · 연령 적합도 <b>${pct}%</b> (${centLabel(pct)}) · 추천도 ${Number(b.fit).toFixed(1)} · ${esc(ageLabel)} 대출 ${Number(b.ln).toLocaleString()}건`
-        : `#${rank} · 추천도 <b>${Number(b.fit).toFixed(1)}</b> · ${esc(ageLabel)} 대출 ${Number(b.ln).toLocaleString()}건 · 연령 적합도 ${pct}% (${centLabel(pct)})`}</div>
-      ${year ? yearHist(b, year, histYears) : ''}<div class="title">${esc(b.t)}</div><div class="meta">${esc(b.au)} · ${esc(b.pu)} · ${esc(b.yr)}</div>
-      <div class="badges"><span class="badge band">추천 ${esc(b.band)}</span><span class="badge">중앙 ${Number(b.med).toFixed(1)}세</span>${b.sp >= 2 ? '<span class="badge">이 나이에 집중</span>' : ''}${b.sh && b.sh !== '대칭' ? `<span class="badge">${esc(b.sh)}</span>` : ''}${b.pic && b.fm !== '그림책' ? '<span class="badge pic">그림책</span>' : ''}${year && Number(b.yr) === year ? `<span class="badge new" title="${year}년에 나온 책이라 그 해 대출이 일부만 잡혔습니다">${year}년 신간</span>` : ''}${chips.join('')}</div>
-      <div class="bars">${bars}</div><div class="axis">${axis}</div></a>${groupLinks(b, more)}</div>`;
+      <div class="cbody"><a href="${href}"><div class="title">${esc(b.t)}</div><div class="meta">${esc(b.au)} · ${esc(b.pu)} · ${esc(b.yr)}</div><div class="rank">${line}</div></a>
+      ${year ? yearHist(b, year, histYears) : ''}${window.AgeShelfBadges(b.band, b.fm, b.pic, tp, topics, active)}
+      <a href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a></div>${groupLinks(b, more)}</div>`;
   };
   // '작가당 1권'·'시리즈당 1권'으로 숨긴 책이 있으면 대표 카드에 "같은 작가 책 +N권" (누르면 그 작가·시리즈만 보기)
   function groupLinks(b, more) {
@@ -174,11 +190,12 @@
     return { on: true, tip: direct ? `${lib.name}에서 이 책 검색` : `${lib.name} 검색 페이지를 열고 제목을 복사합니다` };
   }
   function paintLibBtn(el, st) {
+    el.hidden = !window.AgeShelfLib.get();   // 도서관을 안 골랐으면 버튼을 숨긴다
     el.setAttribute('aria-disabled', st.on ? 'false' : 'true'); el.title = st.tip; el.textContent = st.on ? '도서관 ↗' : '도서관';
   }
   window.AgeShelfActs = function (isbn, title, held) {
     const st = libBtnState(held);
-    return `<div class="acts"><button type="button" class="act" data-act="lib" data-isbn="${esc(isbn)}" data-title="${esc(title)}"${held === false ? ' data-held="0"' : ''} aria-disabled="${st.on ? 'false' : 'true'}" title="${esc(st.tip)}">${st.on ? '도서관 ↗' : '도서관'}</button>`
+    return `<div class="acts"><button type="button" class="act" data-act="lib" data-isbn="${esc(isbn)}" data-title="${esc(title)}"${held === false ? ' data-held="0"' : ''}${window.AgeShelfLib.get() ? '' : ' hidden'} aria-disabled="${st.on ? 'false' : 'true'}" title="${esc(st.tip)}">${st.on ? '도서관 ↗' : '도서관'}</button>`
       + `<a class="act" href="https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=${encodeURIComponent(isbn)}" target="_blank" rel="noopener" title="알라딘에서 책 정보 보기">알라딘 ↗</a></div>`;
   };
   // 도서관 선택이 바뀌었거나 서버에서 그린 카드: 버튼 상태를 다시 칠한다

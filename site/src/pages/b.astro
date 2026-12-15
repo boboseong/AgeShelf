@@ -17,6 +17,11 @@ const topics: string[] = (meta as any).topics ?? [];
 ---
 <Base title="책 상세">
   <div id="root"><p class="sub">불러오는 중…</p></div>
+  <style is:global>
+    .hreg { margin:2px 0; }
+    .hreg summary { cursor:pointer; padding:4px 0; }
+    .hreg .badges { margin:2px 0 8px; }
+  </style>
   <script is:inline define:vars={{ profAges, labels, base, centMin, minLoans, flagTags, showAges, regionNames, wCent, wPop, topics }}>
     const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const root = document.getElementById('root');
@@ -101,9 +106,12 @@ const topics: string[] = (meta as any).topics ?? [];
       const mine = window.AgeShelfLib.get();
       const draw = (sorted, withDist) => {
         const byRegion = {}; sorted.forEach((l) => { (byRegion[l.region] ??= []).push(l); });
+        // 시도별로 접어 두고, 고른 도서관이 있는 시도(가까운 순이면 가장 가까운 시도, 시도가 하나면 그 시도)만 펼친다
+        const regs = Object.keys(byRegion);
+        const openR = withDist ? regs[0] : regs.length === 1 ? regs[0] : (mine ? (libs.find((l) => l.code === mine.code)?.region ?? '') : '');
         document.getElementById('holdList').innerHTML = Object.entries(byRegion).map(([r, ls]) => `
-          <div style="margin:6px 0"><b>${esc(regionNames[r] || r)}</b> <span class="sub" style="margin:0">${ls.length}곳</span>
-          <div class="badges">${ls.map((l) => { const k = window.AgeShelfLib.link(l, b.isbn13, b.title); return `<a class="badge${mine && mine.code === l.code ? ' band' : ''}" href="${k.href ? esc(k.href) : '#'}" ${k.href ? 'target="_blank" rel="noopener"' : ''} data-copy="${k.direct || !k.href ? '' : '1'}" ${k.post ? `data-post="${esc(k.post)}"` : ''} title="${esc(l.addr)}${l.hours ? ' · ' + esc(l.hours) : ''}${k.direct ? ' · 이 책 검색 결과로 이동' : k.href ? ' · 제목을 복사하고 도서관 페이지를 엽니다' : ''}">${esc(l.name)}${k.direct ? ' <span style="opacity:.6">↗</span>' : ''}${withDist && l.d != null ? ` · ${l.d.toFixed(1)}km` : ''}</a>`; }).join('')}</div></div>`).join('');
+          <details class="hreg"${r === openR ? ' open' : ''}><summary><b>${esc(regionNames[r] || r)}</b> <span class="sub" style="margin:0">${ls.length}곳</span></summary>
+          <div class="badges">${ls.map((l) => { const k = window.AgeShelfLib.link(l, b.isbn13, b.title); return `<a class="badge${mine && mine.code === l.code ? ' band' : ''}" href="${k.href ? esc(k.href) : '#'}" ${k.href ? 'target="_blank" rel="noopener"' : ''} data-copy="${k.direct || !k.href ? '' : '1'}" ${k.post ? `data-post="${esc(k.post)}"` : ''} title="${esc(l.addr)}${l.hours ? ' · ' + esc(l.hours) : ''}${k.direct ? ' · 이 책 검색 결과로 이동' : k.href ? ' · 제목을 복사하고 도서관 페이지를 엽니다' : ''}">${esc(l.name)}${k.direct ? ' <span style="opacity:.6">↗</span>' : ''}${withDist && l.d != null ? ` · ${l.d.toFixed(1)}km` : ''}</a>`; }).join('')}</div></details>`).join('');
         document.querySelectorAll('#holdList a[data-copy="1"]').forEach((a) => a.addEventListener('click', () => window.AgeShelfLib.copyTitle(b.title)));
         document.querySelectorAll('#holdList a[data-post]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.AgeShelfLib.submitPost(a.dataset.post, b.isbn13, b.title); }));
       };
