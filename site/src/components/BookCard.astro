@@ -8,6 +8,7 @@ const labels: Record<string, string> = (meta as any).labels ?? {};
 const max = Math.max(...b.prof);
 const centPct = Math.floor((b.cent ?? 0) * 100);
 const href = `${base}/b/?isbn=${b.isbn13}`;
+// 「그림책」은 형태 태그(눌러서 필터)가 있으면 그것만 — 주황 배지와 겹치지 않게 (card.js 와 같게)
 // 표지 아래 버튼은 card.js 의 AgeShelfActs 와 같은 마크업. 도서관 선택 여부는 브라우저에서 AgeShelfSyncActs 가 다시 칠한다
 const centLabel = centPct >= 80 ? '딱 맞음' : centPct >= 50 ? '잘 맞음' : centPct >= 30 ? '가장자리' : '다른 나이 책';
 ---
@@ -25,7 +26,7 @@ const centLabel = centPct >= 80 ? '딱 맞음' : centPct >= 50 ? '잘 맞음' : 
       <span class="badge">중앙 {Number(b.median ?? b.peak).toFixed(1)}세</span>
       {b.spec >= 2 && <span class="badge">이 나이에 집중</span>}
       {b.shape && b.shape !== '대칭' && <span class="badge">{b.shape}</span>}
-      {b.picture && <span class="badge pic">그림책</span>}
+      {b.picture && b.form !== '그림책' && <span class="badge pic">그림책</span>}
       {b.kdc2n && <span class="badge tag" data-f="kdc2" data-v={b.kdc2}>{b.kdc2n}</span>}
       {b.form && <span class="badge tag" data-f="form" data-v={b.form}>{b.form}</span>}
       {(b.topics ?? []).slice(0, 2).map((t: string) => <span class="badge tag topic" data-f="topic" data-v={String(((meta as any).topics ?? []).indexOf(t))}>{t}</span>)}
