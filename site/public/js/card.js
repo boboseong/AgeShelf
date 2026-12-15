@@ -4,7 +4,7 @@
   const Q36 = '0123456789abcdefghijklmnopqrstuvwxyz';
   const SHAPES = ['대칭', '더 큰 아이 쪽으로 넓음', '더 어린 아이부터 봄'];
   function centLabel(pct) { return pct >= 80 ? '딱 맞음' : pct >= 50 ? '잘 맞음' : pct >= 30 ? '가장자리' : '다른 나이 책'; }
-  // 비중 13자(0~35) → 숫자 배열 (최고점 대비 %)
+  // 비중 10자(1~10세, 0~35) → 숫자 배열 (그 안의 최고점 대비 %)
   window.AgeShelfProf = function (q) {
     if (Array.isArray(q)) return q;
     return [...String(q || '')].map((ch) => Math.round((Q36.indexOf(ch) / 35) * 100));
@@ -55,7 +55,7 @@
   }
   const loansWord = (n, ageLabel) => `<span title="${esc(ageLabel)} 대출 ${Number(n).toLocaleString()}건">${Number(n).toLocaleString()}번 빌림</span>`;
   // 카드 배지: 최대 4개 = 추천 연령 + 형태 1 + 주제 2 (고른 주제가 먼저). 태그는 누르면 필터가 걸리고, 걸린 태그를 다시 누르면 풀린다.
-  // tags=false 면 누를 수 없는 표시용(검색·개월 수 페이지)
+  // tags=false 면 누를 수 없는 표시용(검색 페이지)
   window.AgeShelfBadges = function (band, form, pic, topicIdx, topics, active = {}, tags = true) {
     const on = (f, v) => !!(active[f] && active[f].has(String(v)));
     const tag = (f, v, text, cls) => tags

@@ -3,11 +3,16 @@ import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
 const base = SITE_BASE;
 const { b, rank, age } = Astro.props;
-const profAges: number[] = meta.profile_ages;
+const allAges: number[] = meta.profile_ages;
+// 막대는 1~10세만(bar_ages). 높이는 그 안의 최고점에 맞춘다 — card.js 의 색인 카드(비중 10자)와 같게
+const barAges: number[] = (meta as any).bar_ages ?? allAges.filter((a) => a <= 10);
+const barIdx = barAges.map((a) => allAges.indexOf(a));
+const prof = barIdx.map((i) => b.prof[i] ?? 0);
+const obs = barIdx.map((i) => b.obs[i]);
 const labels: Record<string, string> = (meta as any).labels ?? {};
 const topicNames: string[] = (meta as any).topics ?? [];
 const ageLabel = labels[String(age)] ?? `${age}세`;
-const max = Math.max(...b.prof);
+const max = Math.max(...prof, 1e-9);
 const centPct = Math.floor((b.cent ?? 0) * 100);
 const href = `${base}/b/?isbn=${b.isbn13}`;
 // 추천 도서 첫 화면 카드. card.js 의 AgeShelfCard(추천 도서)·AgeShelfBadges·AgeShelfActs 와 같은 마크업이어야 한다.
@@ -15,6 +20,10 @@ const href = `${base}/b/?isbn=${b.isbn13}`;
 const centLabel = centPct >= 80 ? '딱 맞음' : centPct >= 50 ? '잘 맞음' : centPct >= 30 ? '가장자리' : '다른 나이 책';
 const topicIdx = (b.topics ?? []).map((t: string) => topicNames.indexOf(t)).filter((i: number) => i >= 0).sort((x: number, y: number) => x - y).slice(0, 2);   // 색인은 비트라 주제 번호 순 — 색인 로드 뒤 카드와 같게
 const loans = Number(b.loan_count).toLocaleString();
+// 작가당·시리즈당 1권(기본)으로 숨긴 책 수 → card.js groupLinks 와 같은 버튼
+const more = b.more ?? { a: 0, s: 0 };
+const author: string = b.an ?? '';
+const series: string = b.sn ?? '';
 ---
 <div class="card" data-isbn={b.isbn13}>
   <div>
@@ -33,8 +42,12 @@ const loans = Number(b.loan_count).toLocaleString();
       {topicIdx.map((i: number) => <button type="button" class="badge tag topic" data-f="topic" data-v={String(i)} aria-pressed="false" title="이 조건으로 거르기">{topicNames[i]}</button>)}
     </div>
     <a href={href} tabindex="-1" aria-hidden="true">
-      <div class="bars">{profAges.map((a, i) => <i class={(a === age ? 'on ' : '') + (b.obs[i] ? '' : 'miss')} style={`height:${Math.max(6, Math.round(100 * b.prof[i] / max))}%`} title={`${a}세 ${(100 * b.prof[i]).toFixed(0)}%`}></i>)}</div>
-      <div class="axis">{profAges.map((a) => <span>{a}</span>)}</div>
+      <div class="bars">{barAges.map((a, i) => <i class={(a === age ? 'on ' : '') + (obs[i] ? '' : 'miss')} style={`height:${Math.max(6, Math.round(100 * prof[i] / max))}%`} title={`${a}세 ${Math.round(100 * prof[i] / max)}%`}></i>)}</div>
+      <div class="axis">{barAges.map((a) => <span>{a}</span>)}</div>
     </a>
   </div>
+  {((more.a > 0 && author) || (more.s > 0 && series)) && <div class="grp">
+    {more.a > 0 && author && <button type="button" class="grp-more" data-g="au" data-v={author} title={`${author}의 책만 보기`}>같은 작가 책 +{more.a}권</button>}
+    {more.s > 0 && series && <button type="button" class="grp-more" data-g="ser" data-v={series} title={`“${series}” 시리즈만 보기`}>같은 시리즈 +{more.s}권</button>}
+  </div>}
 </div>

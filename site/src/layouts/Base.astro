@@ -53,7 +53,8 @@ const current = Astro.url.pathname;
     .act[aria-disabled="true"] { background:#f3f1ec; border-color:#ebe7df; color:#b1aa9e; cursor:not-allowed; }
     .badges { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
     /* '작가당 1권'·'시리즈당 1권' 대표 카드: 숨긴 책 보기 */
-    .card .grp { grid-column:2; display:flex; flex-wrap:wrap; gap:4px; margin-top:-4px; }
+    .card .grp { grid-column:2; display:flex; flex-wrap:wrap; align-items:center; align-content:flex-start; align-self:start; gap:4px; margin-top:-4px; }
+    .card:has(.grp) { align-content:start; }   /* 남는 높이가 버튼 줄로 가서 버튼이 세로로 늘어나지 않게 */
     .grp-more { font:inherit; font-size:12px; padding:2px 8px; border:1px dashed var(--accent2); border-radius:999px; background:#fff; color:var(--accent2); cursor:pointer; }
     .grp-more:hover { background:#e6f1ec; }
     .badge { font-size:12px; padding:1px 7px; border-radius:4px; background:#f1eee7; color:#4d493f; }
@@ -143,7 +144,6 @@ const current = Astro.url.pathname;
     </div>
     <nav class="ages">
       {ages.map((a) => <a href={`${base}/age/${a}`} class={current.includes(`/age/${a}`) ? 'on' : ''}>{(meta as any).labels?.[String(a)] ?? `${a}세`}</a>)}
-      <a href={`${base}/months`} class={current.includes('/months') ? 'on' : ''}>개월 수로 찾기</a>
     </nav>
   </div></header>
   <main class="wrap">

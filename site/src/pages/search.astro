@@ -3,24 +3,21 @@ import Base from '../layouts/Base.astro';
 import meta from '../data/meta.json';
 import searchMeta from '../data/search_meta.json';
 import { SITE_BASE } from '../config';
-// 색인은 /data/search_index.json (public, 전체 도서) 을 런타임에 받아온다.
-// 항목: [isbn13, 제목, 저자, 출판사, 출판년, 밴드, peak, 총대출, 상세페이지 유무, 그림책, kdc2, 형태idx, 성격비트, 비중13자, 주제비트, 키워드문자열, 표지]
-// 표지: 첫 글자가 COVER_PREFIX 번호(0~3, scripts/export_site.py 와 같은 순서), 9 는 전체 주소, 빈 문자열은 표지 없음
-const coverPrefix = ["https://image.aladin.co.kr/product/", "http://image.aladin.co.kr/product/", "https://bookthumb-phinf.pstatic.net/cover/", "http://bookthumb-phinf.pstatic.net/cover/"];
-const profAges: number[] = meta.profile_ages;
-const labels: Record<string, string> = (meta as any).labels ?? {};
+// 검색 색인은 셋 (scripts/export_site.py write_search):
+//   /data/search/title.json   제목·저자·출판사·필터·순위용 열 묶음(ISBN 순) — 먼저 받아 바로 결과를 보인다
+//   /data/search/card/{k}.json 표지·막대(행 k*chunk 부터) — 화면에 그리는 결과의 조각만 받는다
+//   /data/search/kw.json       책소개 키워드 — 나중에 도착하면 내용으로만 맞은 책을 뒤에 덧붙인다
+const profAges: number[] = (meta as any).bar_ages ?? meta.profile_ages.filter((a: number) => a <= 10);   // 막대는 1~10세
 const kdc1Names: Record<string, string> = (meta as any).kdc1_names ?? {};
-const kdc2Names: Record<string, string> = (meta as any).kdc2_names ?? {};
 const flagTags: string[] = (meta as any).flag_tags ?? [];
 const forms: string[] = (meta as any).forms ?? [];
 const topics: string[] = (meta as any).topics ?? [];
-const nKeywords: number = (meta as any).n_keywords ?? 0;
 const base = SITE_BASE;
 const nBooks: number = searchMeta.n;
 ---
 <Base title="책 검색">
   <h2>책 검색</h2>
-  <p class="sub">제목·저자·출판사로 {nBooks.toLocaleString()}권을 검색합니다. 상위 {nKeywords.toLocaleString()}권은 책소개 키워드(예: 수수께끼, 변기, 자장가)로도 찾아집니다. 결과의 막대는 나이별 선택 비중입니다.</p>
+  <p class="sub">어린이책 {nBooks.toLocaleString()}권을 제목·저자·출판사와 책소개 키워드로 찾습니다.</p>
   <div class="tabs" style="align-items:center;gap:12px;flex-wrap:wrap">
     <input id="q" type="search" placeholder="예: 달님 안녕, 안녕달, 보림" autocomplete="off"
       style="flex:1;min-width:240px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:15px" />
@@ -43,13 +40,27 @@ const nBooks: number = searchMeta.n;
     </div>
   </details>
   <div id="out" class="grid"></div>
+  <div id="kwHead" class="kwhead" hidden></div>
+  <div id="kwOut" class="grid"></div>
   <div style="text-align:center;margin:16px 0"><button class="chip" id="moreBtn" type="button" hidden>더 보기</button></div>
-  <script is:inline define:vars={{ profAges, labels, base, kdc1Names, kdc2Names, flagTags, forms, topics, coverPrefix }}>
+  <style is:global>
+    .kwhead { margin:18px 0 10px; padding-top:12px; border-top:1px solid var(--line); font-size:14px; font-weight:600; }
+    .kwhead small { font-weight:400; color:var(--muted); font-size:12px; margin-left:6px; }
+    .kwwait { font-size:12px; color:var(--muted); margin-left:6px; }
+    .bdg { min-height:22px; }
+  </style>
+  <script is:inline define:vars={{ profAges, base, kdc1Names, flagTags, forms, topics }}>
     const $ = (s) => document.querySelector(s);
     const PAGE = 60;
     const norm = (s) => (s || '').toLowerCase().replace(/\s+/g, '');
     const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    let rows = [], hits = [], shown = 0;
+    const v = window.__dataVersion || '';
+    let T = null;          // 제목 색인 (열 묶음) + 행 객체 rows
+    let rows = [];         // 행 객체: { r 행 번호, isbn, title, authors, pub, year, band, total, pic, k2, fm, flb, tpb, key, kw }
+    let kwReady = false, kwFailed = false;
+    let hits = [], kwHits = [], shown = 0, kwShown = 0;
+    const cards = new Map();   // 카드 조각 번호 → Promise<{ cv, pf }>
+    const t0 = performance.now(); window.__searchTiming = {};
     const state = { kdc1: new Set(), form: new Set(), flag: new Set(), topic: new Set() };
     const lib = window.AgeShelfLib?.get() || null; let libSet = null;
     if (lib) {
@@ -59,25 +70,51 @@ const nBooks: number = searchMeta.n;
       document.getElementById('libOff').addEventListener('click', () => { window.AgeShelfLib.set(null); location.reload(); });
       window.AgeShelfLib.isbns(base, lib.code).then((s) => { libSet = s; render(); });
     }
-    function card(b) {
-      const prof = window.AgeShelfProf(b.prof);
+    // 표지·막대 조각: 그리는 카드의 조각만 받는다. 도착하면 자리표시를 채운다
+    function cardChunk(k) {
+      if (!cards.has(k)) {
+        const p = fetch(`${base}/data/search/card/${k}.json?v=${v}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+        p.catch(() => cards.delete(k));
+        cards.set(k, p);
+      }
+      return cards.get(k);
+    }
+    function coverURL(c) { return c ? (c[0] === '9' ? c.slice(1) : (T.cover_prefix[Number(c[0])] || '') + c.slice(1)) : ''; }
+    function barsHTML(q) {
+      const prof = window.AgeShelfProf(q || '');
       const max = Math.max(...prof, 1);
-      const bars = profAges.map((a, k) => `<i style="height:${Math.max(6, Math.round(100 * (prof[k] || 0) / max))}%" title="${a}세 ${prof[k] || 0}%"></i>`).join('');
+      return profAges.map((a, k) => `<i style="height:${Math.max(6, Math.round(100 * (prof[k] || 0) / max))}%" title="${a}세 ${prof[k] || 0}%"></i>`).join('');
+    }
+    function fill(el) {
+      const r = Number(el.dataset.r), k = Math.floor(r / T.chunk);
+      cardChunk(k).then((c) => {
+        const j = r - k * T.chunk, cv = coverURL(c.cv[j]);
+        const box = el.querySelector('.cvbox');
+        if (box) box.innerHTML = cv ? `<img class="cover" src="${esc(cv)}" alt="" loading="lazy">` : '<div class="cover"></div>';
+        const bars = el.querySelector('.bars'); if (bars) bars.innerHTML = barsHTML(c.pf[j]);
+        const b = rows[r], yr = el.querySelector('.yr'); if (yr && c.y[j]) yr.textContent = ` · ${c.y[j]}`;
+        const bd = el.querySelector('.bdg'); if (bd && b) bd.outerHTML = badgesHTML(b, T.bands[c.b[j]] || '');
+        el.classList.remove('pending');
+      }).catch(() => {});
+    }
+    // 배지는 나이 목록 카드와 같게 최대 4개(추천 연령 + 형태 + 주제 2, 고른 주제가 먼저). 카드 전체가 링크라 누를 수 없는 표시용.
+    // 추천 연령·출판년은 카드 조각에 있어 조각이 오면 채운다
+    function badgesHTML(b, band) {
+      const tp = topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
+      return window.AgeShelfBadges(band, b.fm, b.pic, tp, topics, { topic: state.topic, form: state.form }, false);
+    }
+    function card(b, q) {
       const axis = profAges.map((a) => `<span>${a}</span>`).join('');
       const href = `${base}/b/?isbn=${b.isbn}`;
-      // 배지는 나이 목록 카드와 같게 최대 4개(추천 연령 + 형태 + 주제 2, 고른 주제가 먼저). 카드 전체가 링크라 누를 수 없는 표시용
-      const tp = topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
-      const badges = window.AgeShelfBadges(b.band, b.fm, b.pic, tp, topics, { topic: state.topic, form: state.form }, false);
-      const q = norm($('#q').value);
-      const kwHit = q && !norm(b.title + b.authors + b.pub).includes(q) && b.kw ? b.kw.split(' ').filter((w) => norm(w).includes(q)).slice(0, 3) : [];
-      // 나이 페이지 카드와 같은 틀: 표지 · 제목 · 저자·출판사 · 짧은 지표 · 배지 · 막대
-      return `<a class="card" href="${href}">
-        <div>${b.cv ? `<img class="cover" src="${esc(b.cv)}" alt="" loading="lazy">` : '<div class="cover"></div>'}</div>
+      const kwHit = q && b.kw && !b.key.includes(q) ? b.kw.split(' ').filter((w) => norm(w).includes(q)).slice(0, 3) : [];
+      // 나이 페이지 카드와 같은 틀: 표지 · 제목 · 저자·출판사 · 짧은 지표 · 배지 · 막대 (표지·막대는 조각이 오면 채운다)
+      return `<a class="card pending" href="${href}" data-r="${b.r}">
+        <div class="cvbox"><div class="cover"></div></div>
         <div class="cbody"><div class="title">${esc(b.title)}</div>
-        <div class="meta">${esc(b.authors)} · ${esc(b.pub)} · ${esc(b.year)}</div>
+        <div class="meta">${esc(b.authors)} · ${esc(b.pub)}<span class="yr"></span></div>
         <div class="rank"><span>총 ${b.total.toLocaleString()}번 빌림</span>${kwHit.length ? ` · <i style="font-style:normal;color:var(--accent2)">키워드 일치: ${esc(kwHit.join(', '))}</i>` : ''}</div>
-        ${badges}
-        <div class="bars">${bars}</div><div class="axis">${axis}</div></div></a>`;
+        <div class="badges bdg"></div>
+        <div class="bars"></div><div class="axis">${axis}</div></div></a>`;
     }
     function syncChips() {
       document.querySelectorAll('.chip[data-f]').forEach((c) => c.classList.toggle('on', state[c.dataset.f].has(c.dataset.v)));
@@ -85,31 +122,59 @@ const nBooks: number = searchMeta.n;
       state.kdc1.forEach((v) => parts.push(kdc1Names[v] || v)); state.form.forEach((v) => parts.push(v)); state.flag.forEach((v) => parts.push(flagTags[Number(v)] || v)); state.topic.forEach((v) => parts.push(topics[Number(v)] || v));
       $('#filterSummary').textContent = parts.length ? '· ' + parts.join(', ') : '';
     }
+    function append(box, list, from, n) {
+      const chunk = list.slice(from, from + n), q = norm($('#q').value);
+      box.insertAdjacentHTML('beforeend', chunk.map((b) => card(b, q)).join(''));
+      box.querySelectorAll('.card.pending:not([data-f])').forEach((el) => { el.dataset.f = '1'; fill(el); });
+      return chunk.length;
+    }
+    // 제목 결과를 다 그린 뒤에 내용 결과를 이어 그린다 (더 보기 한 번에 PAGE 권)
     function renderMore() {
-      const chunk = hits.slice(shown, shown + PAGE);
-      $('#out').insertAdjacentHTML('beforeend', chunk.map(card).join(''));
-      shown += chunk.length;
-      const left = hits.length - shown;
+      let room = PAGE;
+      if (shown < hits.length) { const n = append($('#out'), hits, shown, room); shown += n; room -= n; }
+      if (room > 0 && shown >= hits.length && kwShown < kwHits.length) kwShown += append($('#kwOut'), kwHits, kwShown, room);
+      syncMore();
+    }
+    function syncMore() {
+      const left = hits.length - shown + kwHits.length - kwShown;
       $('#moreBtn').hidden = left <= 0; $('#moreBtn').textContent = left > 0 ? `더 보기 (남은 ${left.toLocaleString()}권)` : '';
+      $('#kwHead').hidden = !kwHits.length || shown < hits.length;
+    }
+    function passes(b) {
+      return (!$('#picOnly').checked || b.pic) && (!lib || (libSet && libSet.has(b.isbn)))
+        && (!state.kdc1.size || state.kdc1.has((b.k2 || '')[0])) && (!state.form.size || state.form.has(b.fm))
+        && (!state.flag.size || [...state.flag].every((f) => ((b.flb || 0) >> Number(f)) & 1))
+        && (!state.topic.size || [...state.topic].every((f) => ((b.tpb || 0) >> Number(f)) & 1));
+    }
+    function countLine(q) {
+      const wait = q && !kwReady && !kwFailed ? '<span class="kwwait">내용에서 더 찾는 중…</span>' : '';
+      const kw = q && kwReady ? ` · 내용에서 ${kwHits.length.toLocaleString()}건 더` : '';
+      $('#count').innerHTML = `${hits.length.toLocaleString()}건${kw}${wait}`;
+    }
+    // 내용으로만 맞은 책: 제목·저자·출판사에는 없고 책소개 키워드에 검색어가 있는 책 (대출 많은 순)
+    function kwMatch(q) {
+      const out = q && kwReady ? rows.filter((b) => b.kw && !b.key.includes(q) && b.kwKey.includes(q) && passes(b)).sort((x, y) => y.total - x.total) : [];
+      $('#kwHead').innerHTML = `내용에서 찾은 책 ${out.length.toLocaleString()}권<small>제목·저자에는 없고 책소개 키워드에 “${esc($('#q').value.trim())}”가 들어 있는 책</small>`;
+      return out;
     }
     function render() {
       syncChips();
       const q = norm($('#q').value);
-      const picOnly = $('#picOnly').checked;
       const params = new URLSearchParams(location.search);
       if (q) params.set('q', $('#q').value); else params.delete('q');
       history.replaceState(null, '', `${location.pathname}${params.toString() ? '?' + params : ''}`);
       if (!rows.length) return;
       const filtering = state.kdc1.size || state.form.size || state.flag.size || state.topic.size;
-      $('#out').innerHTML = ''; shown = 0;
-      if (q.length < 1 && !filtering) { hits = []; $('#count').textContent = ''; $('#moreBtn').hidden = true; return; }
-      hits = rows.filter((b) => (!q || b.key.includes(q)) && (!picOnly || b.pic) && (!lib || (libSet && libSet.has(b.isbn)))
-          && (!state.kdc1.size || state.kdc1.has((b.k2 || '')[0])) && (!state.form.size || state.form.has(b.fm))
-          && (!state.flag.size || [...state.flag].every((f) => ((b.flb || 0) >> Number(f)) & 1))
-          && (!state.topic.size || [...state.topic].every((f) => ((b.tpb || 0) >> Number(f)) & 1)))
-        .sort((x, y) => (q ? (norm(y.title).startsWith(q) - norm(x.title).startsWith(q)) : 0) || (y.total - x.total));
-      $('#count').textContent = `${hits.length.toLocaleString()}건`;
+      $('#out').innerHTML = ''; $('#kwOut').innerHTML = ''; shown = 0; kwShown = 0;
+      if (q.length < 1 && !filtering) { hits = []; kwHits = []; $('#count').textContent = ''; $('#moreBtn').hidden = true; $('#kwHead').hidden = true; return; }
+      const byTotal = (x, y) => y.total - x.total;
+      // 제목·저자·출판사로 맞은 책(제목이 검색어로 시작하면 먼저) → 키워드로만 맞은 책은 따로 뒤에
+      hits = rows.filter((b) => (!q || b.key.includes(q)) && passes(b))
+        .sort((x, y) => (q ? (norm(y.title).startsWith(q) - norm(x.title).startsWith(q)) : 0) || byTotal(x, y));
+      kwHits = kwMatch(q);
+      countLine(q);
       renderMore();
+      if (q && !window.__searchTiming.first) window.__searchTiming.first = Math.round(performance.now() - t0);
     }
     $('#q').addEventListener('input', render);
     $('#picOnly').addEventListener('change', render);
@@ -122,13 +187,31 @@ const nBooks: number = searchMeta.n;
     const q0 = new URLSearchParams(location.search).get('q');
     if (q0) { $('#q').value = q0; }
     $('#q').focus();
-    fetch(`${base}/data/search_index.json?v=${window.__dataVersion || ''}`).then((r) => r.json()).then((index) => {
-      rows = index.map((r) => ({ isbn: r[0], title: r[1], authors: r[2], pub: r[3], year: r[4], band: r[5], peak: r[6],
-        total: r[7], hasPage: r[8], pic: r[9], k2: r[10] || '', fm: forms[r[11]] || '', flb: r[12] || 0, prof: r[13] || '',
-        tpb: r[14] || 0, kw: r[15] || '', cv: r[16] ? (r[16][0] === '9' ? r[16].slice(1) : (coverPrefix[Number(r[16][0])] || '') + r[16].slice(1)) : '',
-        key: norm(r[1] + ' ' + r[2] + ' ' + r[3] + ' ' + (r[15] || '')) }));
+    fetch(`${base}/data/search/title.json?v=${v}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => {
+      T = j; let isbn = 0;
+      rows = j.t.map((t, r) => {
+        const d = j.i[r];
+        const id = typeof d === 'string' ? d : String(isbn += d);
+        return { r, isbn: id, title: t, authors: j.a[r], pub: j.pubs[j.p[r]] || '', total: j.c[r],
+          pic: j.x[r], k2: j.k[r] || '', fm: j.forms[j.f[r]] || '', flb: j.g[r] || 0, tpb: j.o[r] || 0, kw: '', kwKey: '',
+          key: norm(t + ' ' + j.a[r] + ' ' + (j.pubs[j.p[r]] || '')) };
+      });
+      window.__searchTiming.title = Math.round(performance.now() - t0);
       $('#count').textContent = '';
       render();
+      // 내용 색인: 키워드가 있는 행 번호(앞 값과의 차)와 키워드 문자열
+      return fetch(`${base}/data/search/kw.json?v=${v}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((k) => {
+        let r = 0;
+        k.r.forEach((d, n) => { r += d; const b = rows[r]; if (b) { b.kw = k.kw[n]; b.kwKey = norm(k.kw[n]); } });
+        kwReady = true; window.__searchTiming.kw = Math.round(performance.now() - t0);
+        // 이미 보이는 제목 결과는 그대로 두고 내용 결과만 덧붙인다 (제목 결과를 다 펼쳤으면 바로, 아니면 더 보기로)
+        const q = norm($('#q').value);
+        if (!q) return;
+        kwHits = kwMatch(q); kwShown = 0; $('#kwOut').innerHTML = '';
+        countLine(q);
+        if (shown >= hits.length) kwShown += append($('#kwOut'), kwHits, 0, PAGE);
+        syncMore();
+      }).catch((e) => { kwFailed = true; countLine(norm($('#q').value)); console.error(e); });
     }).catch(() => { $('#count').textContent = '색인을 불러오지 못했습니다.'; });
   </script>
 </Base>

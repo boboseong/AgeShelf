@@ -8,7 +8,7 @@ const ages: number[] = meta.ages;
 const labels: Record<string, string> = m.labels ?? {};
 const ageData = await Promise.all(ages.map(async (a) => (await import(`../data/ages/${a}.json`)).default));
 const SHELF_N = 5;
-// 나이마다 추천 도서(고정 순서) 상위에서 표지 있는 책 5권. 같은 시리즈(sk)는 한 권만 — 같은 표지가 줄줄이 서지 않게
+// 나이마다 추천 도서(고정 순서) 상위에서 표지 있는 책 5권. 첫 화면 카드(d.fit)는 이미 작가당·시리즈당 1권이라 나이 페이지 첫 화면과 같은 순서다
 const shortTitle = (t: string) => {
   const full = String(t || '').trim();
   const mm = full.match(/^[(\[][^)\]]*[)\]]\s*(.+)$/);
@@ -32,7 +32,6 @@ const shelves = ageData.map((d: any) => {
       전국 공공도서관에서 몇 살 아이가 어떤 책을 빌렸는지를 한 살 단위로 나눠 보여 줍니다.
       2016년부터 쌓인 대출 기록에서 어린이책 {meta.n_books_total.toLocaleString()}권을 분석했습니다.
     </p>
-    <p class="months"><a href={`${base}/months`}>개월 수로 찾기 →</a> <span>예: 30개월</span></p>
   </section>
 
   <section class="shelves" aria-label="나이별 추천 도서">
@@ -71,9 +70,6 @@ const shelves = ageData.map((d: any) => {
   .hero { padding:8px 0 4px; }
   .hero h2 { font-size:26px; line-height:1.35; margin:0 0 12px; }
   .hero p, .body { font-size:15px; color:#3d3a34; margin:0; max-width:760px; }
-  .hero p.months { margin-top:12px; font-size:14px; }
-  .hero p.months a { color:var(--accent2); font-weight:600; }
-  .hero p.months span { color:var(--muted); font-size:13px; }
   .body.small { margin-top:10px; font-size:13px; color:var(--muted); }
   .body a.more { color:var(--accent2); white-space:nowrap; }
   /* 나이별 책꽂이: 왼쪽 나이·권수, 오른쪽 표지 5권 */
