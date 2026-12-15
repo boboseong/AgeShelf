@@ -7,6 +7,9 @@
   python scripts/collect.py --years 2022-2025                 # 지정 연도만, 0~13세 무분할 (56회) → loans_long_years.parquet
   python scripts/collect.py --no-kids-filter --ages 0-3       # addCode 없이(오염 비교용)
   python scripts/collect.py --parents                         # 30·40대 카드로 빌린 아동서(보조 랭킹)
+  # 9~13세 분야별 보충(1~8세 loans_long_kdc 와 같은 26셀·같은 기간, 130회) → loans_long_kdc913.parquet
+  python scripts/collect.py --slices allonly --ages 9-13 --end 2026-09-08 --tag kdc913 \
+      --cells kdc=0,kdc=1,kdc=2,kdc=3,kdc=4,kdc=5,kdc=6,kdc=7,kdc=8,kdc=9,dtl_kdc=81,dtl_kdc=84,dtl_kdc=37,dtl_kdc=83,dtl_kdc=40,dtl_kdc=80,dtl_kdc=86,dtl_kdc=91,dtl_kdc=41,dtl_kdc=85,dtl_kdc=71,dtl_kdc=49,dtl_kdc=90,dtl_kdc=32,dtl_kdc=51,dtl_kdc=99
 
 검증된 API 특성 (2026-09-09 스모크 테스트)
   * pageSize=5000 한 번에 가능. 상한은 '행' 기준이며 같은 ISBN 이 vol 표기 차이로 여러 행에 나뉜다
@@ -59,8 +62,8 @@ def parse_years(spec: str) -> list[int]:
     return [int(x) for x in spec.split(",") if x.strip()]
 
 
-def slices(kind: str, years: list[int] | None = None) -> dict[str, tuple[str, str]]:
-    end = yesterday()
+def slices(kind: str, years: list[int] | None = None, end: str | None = None) -> dict[str, tuple[str, str]]:
+    end = end or yesterday()
     if years:   # 지정한 연도만 (연도별 대출순, PLAN 10절)
         if min(years) < FIRST_YEAR:
             raise SystemExit(f"--years: {FIRST_YEAR}년 이전은 연도별 자료가 없습니다 (API 가 전체 기간 결과를 돌려줌). 받은 값 {min(years)}~{max(years)}")
@@ -125,6 +128,8 @@ def main():
     ap.add_argument("--no-kids-filter", action="store_true")
     ap.add_argument("--parents", action="store_true")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--end", default=None,
+                    help="기간 끝 날짜(기본 어제). 기존 자료와 같은 기간으로 보충할 때: 전 기간 자료는 2026-09-08")
     args = ap.parse_args()
 
     if "-" in args.ages:
@@ -142,17 +147,22 @@ def main():
     else:
         kcells = ["*"]
 
-    frames, cells = [], []
+    frames, cells, failed = [], [], []
     years = parse_years(args.years) if args.years else None
     if years and not args.tag:
         args.tag = "years"
-    for name, (start, end) in slices(args.slices, years).items():
+    for name, (start, end) in slices(args.slices, years, args.end).items():
         print(f"[{name}] {start} ~ {end}", flush=True)
         for a in ages:
             for r in regions:
                 for g in genders:
                     for k in kcells:
-                        df, rec = fetch_cell(name, start, end, dict(from_age=a, to_age=a), add_code, r, g, k, args.page_size)
+                        try:
+                            df, rec = fetch_cell(name, start, end, dict(from_age=a, to_age=a), add_code, r, g, k, args.page_size)
+                        except Exception as e:   # 건별 처리: 나머지 셀은 계속 받는다(받은 셀은 data/raw 캐시에 남음)
+                            print(f"  !! 실패 {name} age={a} r={r} g={g} k={k}: {type(e).__name__}: {e}", flush=True)
+                            failed.append((name, a, r, g, k))
+                            continue
                         frames.append(df)
                         cells.append(rec)
         if args.parents:
@@ -160,6 +170,8 @@ def main():
             frames.append(df)
             cells.append(rec)
 
+    if failed:   # 빠진 셀이 있으면 저장하지 않는다(없는 셀 = 관측 0 으로 오해됨). 다시 실행하면 캐시로 이어 받음.
+        raise SystemExit(f"\n실패 {len(failed)}셀 → 저장하지 않음. 같은 명령을 다시 실행하세요: {failed}")
     long = pd.concat(frames, ignore_index=True)
     OUT.mkdir(parents=True, exist_ok=True)
     tag = f"_{args.tag}" if args.tag else (("_region" if args.region else "") + ("_gender" if args.gender else "")

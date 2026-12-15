@@ -30,7 +30,7 @@ from topics import TOPIC_NAMES  # noqa: E402
 from tags import KDC1_NAME, KDC2_NAME  # noqa: E402
 from groups import author_alias_map, build_groups, unify_authors  # noqa: E402
 from build_years import MIN_YEAR_LOANS, hist_years  # noqa: E402
-from build_perlib import LIBS_MIN, RARE_MIN, window_years  # noqa: E402
+from build_perlib import LIBS_MIN, PERLIB_CENT_MIN, RARE_MIN, window_years  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parents[1]
@@ -229,7 +229,8 @@ def write_perlib(pl: pd.DataFrame) -> dict:
         total += p.stat().st_size
     print(f"도서관당 대출: {years[0]}~{years[-1]}년 × 나이 {len(counts)}개 → {total / 1024:.0f} KB · [낱권, 전집] "
           + ", ".join(f"{a}세 {c}" for a, c in counts.items()))
-    return {"years": years, "min_libs": RARE_MIN if pl.get("rare", pd.Series(False)).any() else LIBS_MIN}
+    return {"years": years, "min_libs": RARE_MIN if pl.get("rare", pd.Series(False)).any() else LIBS_MIN,
+            "cent_min": PERLIB_CENT_MIN}
 
 
 def write_age_index(a: int, ranks_a: pd.DataFrame, books: pd.DataFrame, extra: set[str] | None = None) -> tuple[dict, dict]:
