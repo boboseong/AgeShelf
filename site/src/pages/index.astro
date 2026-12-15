@@ -1,6 +1,5 @@
 ---
 import Base from '../layouts/Base.astro';
-import Limits from '../components/Limits.astro';
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
 const base = SITE_BASE;
@@ -8,7 +7,23 @@ const m = meta as any;
 const ages: number[] = meta.ages;
 const labels: Record<string, string> = m.labels ?? {};
 const ageData = await Promise.all(ages.map(async (a) => (await import(`../data/ages/${a}.json`)).default));
-const nEligible: Record<number, number> = Object.fromEntries(ageData.map((d: any) => [d.age, d.n_eligible ?? 0]));
+const SHELF_N = 5;
+// 나이마다 추천 도서(고정 순서) 상위에서 표지 있는 책 5권. 같은 시리즈(sk)는 한 권만 — 같은 표지가 줄줄이 서지 않게
+const shortTitle = (t: string) => {
+  const full = String(t || '').trim();
+  const mm = full.match(/^[(\[][^)\]]*[)\]]\s*(.+)$/);
+  return (mm ? mm[1] : full).replace(/\s*[:=;(\[].*$/, '').trim() || full;
+};
+const shelves = ageData.map((d: any) => {
+  const seen = new Set<string>(), books: any[] = [];
+  for (const b of d.fit ?? []) {
+    if (!b.cover || seen.has(b.sk || b.isbn13)) continue;
+    seen.add(b.sk || b.isbn13);
+    books.push({ isbn: b.isbn13, title: String(b.title).trim(), short: shortTitle(b.title), cover: b.cover });
+    if (books.length >= SHELF_N) break;
+  }
+  return { age: d.age as number, n: (d.n_eligible ?? 0) as number, books };
+});
 ---
 <Base title="한 살 단위 어린이책 찾기">
   <section class="hero">
@@ -17,16 +32,27 @@ const nEligible: Record<number, number> = Object.fromEntries(ageData.map((d: any
       전국 공공도서관에서 몇 살 아이가 어떤 책을 빌렸는지를 한 살 단위로 나눠 보여 줍니다.
       2016년부터 쌓인 대출 기록에서 어린이책 {meta.n_books_total.toLocaleString()}권을 분석했습니다.
     </p>
+    <p class="months"><a href={`${base}/months`}>개월 수로 찾기 →</a> <span>예: 30개월</span></p>
   </section>
 
-  <section>
-    <h3>나이를 골라 시작하세요</h3>
-    <div class="agepick">
-      {ages.map((a) => (
-        <a href={`${base}/age/${a}`}><b>{labels[String(a)] ?? `${a}세`}</b><small>{nEligible[a].toLocaleString()}권</small></a>
-      ))}
-      <a href={`${base}/months`} class="alt"><b>개월 수로</b><small>예: 30개월</small></a>
-    </div>
+  <section class="shelves" aria-label="나이별 추천 도서">
+    {shelves.map((s, k) => (
+      <div class="shelf">
+        <a class="shead" href={`${base}/age/${s.age}`}>
+          <b>{labels[String(s.age)] ?? `${s.age}세`}</b>
+          <span class="n">{s.n.toLocaleString()}권</span>
+          <span class="go">전체 보기 →</span>
+        </a>
+        <div class="srow">
+          {s.books.map((b) => (
+            <a class="sb" href={`${base}/b/?isbn=${b.isbn}`} title={b.title}>
+              <img src={b.cover} alt="" loading={k < 2 ? 'eager' : 'lazy'} width="96" height="132" />
+              <span>{b.short}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    ))}
   </section>
 
   <section>
@@ -35,11 +61,7 @@ const nEligible: Record<number, number> = Object.fromEntries(ageData.map((d: any
       도서관 통계는 보통 0~5세를 한 묶음으로 셉니다. 하지만 1세와 2세가 가장 많이 빌린 책 100권만 비교해도 절반 넘게 다르기 때문에, 이 사이트는 나이를 한 살씩 나눠 봅니다.
       <a class="more" href={`${base}/about#calc`}>순위 계산 방식 ▸</a>
     </p>
-  </section>
-
-  <section>
-    <h3>데이터와 한계</h3>
-    <Limits />
+    <p class="body small">나이는 대출 당시 도서관 회원의 나이라 가족 카드 혼용 같은 한계가 있습니다. <a class="more" href={`${base}/about#limits`}>데이터와 한계 ▸</a></p>
   </section>
 </Base>
 
@@ -49,14 +71,34 @@ const nEligible: Record<number, number> = Object.fromEntries(ageData.map((d: any
   .hero { padding:8px 0 4px; }
   .hero h2 { font-size:26px; line-height:1.35; margin:0 0 12px; }
   .hero p, .body { font-size:15px; color:#3d3a34; margin:0; max-width:760px; }
-  .agepick { display:grid; grid-template-columns:repeat(auto-fill, minmax(112px, 1fr)); gap:8px; }
-  .agepick a { display:flex; flex-direction:column; gap:2px; padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:#fff; }
-  .agepick a:hover { border-color:var(--accent); }
-  .agepick b { font-size:18px; color:var(--accent); }
-  .agepick small { font-size:12px; color:var(--muted); }
-  .agepick a.alt b { color:var(--accent2); }
+  .hero p.months { margin-top:12px; font-size:14px; }
+  .hero p.months a { color:var(--accent2); font-weight:600; }
+  .hero p.months span { color:var(--muted); font-size:13px; }
+  .body.small { margin-top:10px; font-size:13px; color:var(--muted); }
   .body a.more { color:var(--accent2); white-space:nowrap; }
+  /* 나이별 책꽂이: 왼쪽 나이·권수, 오른쪽 표지 5권 */
+  .shelf { display:grid; grid-template-columns:168px minmax(0,1fr); gap:16px; align-items:start; padding:16px 0; border-top:1px solid var(--line); }
+  .shelf:last-child { border-bottom:1px solid var(--line); }
+  .shead { display:flex; flex-direction:column; gap:2px; padding-top:4px; }
+  .shead b { font-size:22px; color:var(--accent); letter-spacing:-0.01em; }
+  .shead .n { font-size:13px; color:var(--muted); }
+  .shead .go { font-size:13px; color:var(--accent2); font-weight:600; margin-top:6px; }
+  .shead:hover .go { text-decoration:underline; }
+  .srow { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:16px; }
+  .sb { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .sb img { width:100%; max-width:120px; height:auto; aspect-ratio:8/11; object-fit:cover; border-radius:4px; background:#eee8dc; box-shadow:0 1px 3px rgba(34,33,31,.18); display:block; }
+  .sb span { font-size:13px; line-height:1.35; max-width:120px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .sb:hover span { color:var(--accent); }
   @media (max-width:560px) {
     .hero h2 { font-size:22px; }
+    .shelf { grid-template-columns:1fr; gap:10px; padding:14px 0; }
+    .shead { flex-direction:row; align-items:baseline; gap:8px; padding-top:0; }
+    .shead b { font-size:19px; }
+    .shead .go { margin:0 0 0 auto; }
+    /* 표지 줄은 가로로 넘겨 본다 (약 3.5권이 보여 넘길 수 있다는 것이 드러나게) */
+    .srow { display:flex; gap:12px; overflow-x:auto; -webkit-overflow-scrolling:touch; scroll-snap-type:x proximity; scroll-padding-inline:16px; margin:0 -16px; padding:0 16px 4px; scrollbar-width:none; }
+    .srow::-webkit-scrollbar { display:none; }
+    .sb { flex:0 0 92px; scroll-snap-align:start; }
+    .sb img { max-width:none; }
   }
 </style>
