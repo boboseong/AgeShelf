@@ -31,7 +31,7 @@ for (const row of facets.kdc2 as any[]) { const g = String(row[0])[0] ?? ''; (gr
 const groupName = (g: string) => kdc1Names[g] ?? groups[g]?.[0]?.[2] ?? '기타';
 const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: number, r: any) => s + r[3], 0)) - (groups[x].reduce((s: number, r: any) => s + r[3], 0)));
 const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
-// 탭 버튼 줄 아래 한 줄 설명 (많이 빌린 책은 없음). 첫 화면은 추천 도서
+// 탭 버튼 줄 아래 한 줄 설명 (많이 빌린 책은 없음 — 연도를 고르면 목록 위 줄에 기간·하한이 나온다). 첫 화면은 많이 빌린 책
 const josa = (w: string) => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '이' : '가'; };
 const tabDesc: Record<string, string> = {
   fit: `${label}${josa(label)} 많이 빌렸고, 빌린 아이들 나이가 ${label} 근처에 몰린 책부터 보여 줍니다.`,
@@ -43,7 +43,7 @@ const tabDesc: Record<string, string> = {
   <h2>{label}</h2>
   {age === 1 && <div class="notice">0세 카드 대출은 생년이 없는 학급·기관 단체대출이 대부분이라 순위에서 제외했습니다. 이 페이지는 1세(12~23개월) 카드 대출을 기준으로 하며, 상위권은 대부분 0세부터 보는 아기 그림책입니다.</div>}
   <p class="sub">
-    {label} 아이들이 전국 공공도서관에서 빌린 책을 나이에 맞는 정도와 인기로 정렬했습니다. 아래 탭에서 목록 기준을 바꿀 수 있습니다.
+    {label} 아이들이 전국 공공도서관에서 많이 빌린 책입니다. 아래 탭에서 나이에 맞는 정도까지 따진 추천 도서 등으로 목록 기준을 바꿀 수 있습니다.
     <a class="calc" href={`${base}/about#calc`}>순위 계산 방식 ▸</a>
   </p>
 
@@ -94,14 +94,13 @@ const tabDesc: Record<string, string> = {
   </details>
 
   <div class="tabs agetabs">
-    <button class="on" data-tab="fit">추천 도서</button>
+    <button class="on" data-tab="popular">많이 빌린 책</button>
+    <button data-tab="fit">추천 도서</button>
     <button data-tab="cent">연령 적합도순</button>
-    <button data-tab="popular">많이 빌린 책</button>
     {perlib && <button data-tab="perlib">도서관당 대출</button>}
-    <label id="noisyWrap" class="sub" style="margin:0 0 0 auto;font-size:12px;display:none"><input type="checkbox" id="showNoisy" /> 타연령 책도 보기</label>
   </div>
-  <p class="tabdesc" id="tabDesc">{tabDesc.fit}</p>
-  {years.length > 0 && <div id="yearBar" class="fchips" style="margin:0 0 10px" hidden>
+  <p class="tabdesc" id="tabDesc" hidden></p>
+  {years.length > 0 && <div id="yearBar" class="fchips" style="margin:0 0 10px">
     <span class="sub" style="margin:0;font-size:12px">기간</span>
     <button class="chip on" data-y="" type="button">전체 기간</button>
     {years.map((y) => <button class="chip" data-y={String(y)} type="button">{y}년</button>)}
@@ -113,8 +112,8 @@ const tabDesc: Record<string, string> = {
   </div>}
   <div id="grpBar" class="fchips" style="margin:0 0 10px" hidden></div>
   <p class="sub" id="listInfo" style="margin:0 0 10px"></p>
-  <!-- 첫 화면: 서버에서 그린 추천도 상위 60권. 색인이 로드되면 같은 순서의 아래 목록으로 바뀐다 -->
-  <section id="teaser" class="grid">{data.fit.map((b: any, i: number) => <BookCard b={b} rank={i + 1} age={age} />)}</section>
+  <!-- 첫 화면: 서버에서 그린 '많이 빌린 책'(전체 기간, 작가·시리즈당 1권) 상위 60권. 색인이 로드되면 같은 순서의 아래 목록으로 바뀐다 -->
+  <section id="teaser" class="grid">{(data.pop ?? []).map((b: any, i: number) => <BookCard b={b} rank={i + 1} age={age} sortBy="popular" />)}</section>
   <section id="list" class="grid"></section>
   <div id="more" style="text-align:center;margin:16px 0">
     <button class="chip" id="moreBtn" type="button" hidden>더 보기</button>
@@ -125,6 +124,7 @@ const tabDesc: Record<string, string> = {
     const $ = (s) => document.querySelector(s);
     const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const PAGE = 100;
+    const POP_CE_MIN = 0.2;   // 많이 빌린 책(전체 기간·연도별)은 연령 적합도 20% 이상만 — 다른 나이 책을 뺀다. export_site.py POP_CE_MIN 과 같아야 첫 화면 카드와 같다
     // 연령 적합도 필터의 하한(%). 판정은 카드에 보이는 값(Math.floor(ce × 100))과 같게 해서 칩·카드 표시가 어긋나지 않게 한다
     const CE_STEPS = [...document.querySelectorAll('.chip[data-ce]')].map((c) => Number(c.dataset.ce));
     const ceOK = (b, t) => !t || Math.floor((b.ce ?? 0) * 100) >= t;
@@ -133,7 +133,7 @@ const tabDesc: Record<string, string> = {
     // 작가당 1권·시리즈당 1권은 기본으로 켠다 (2026-12-16). 주소: 둘 다 켬 = one 없음(예전 one=a,s 도 같은 뜻), one=a·one=s 하나만, one=none 둘 다 끔
     const ONE_DEFAULT = ['a', 's'];
     const oneIsDefault = () => state.one.size === ONE_DEFAULT.length && ONE_DEFAULT.every((v) => state.one.has(v));
-    const state = { kg: new Set(), kdc2: new Set(), form: new Set(), flag: new Set(), topic: new Set(), pub: '', lib: null, tab: 'fit', noisy: false,
+    const state = { kg: new Set(), kdc2: new Set(), form: new Set(), flag: new Set(), topic: new Set(), pub: '', lib: null, tab: 'popular',
       one: new Set(ONE_DEFAULT), au: '', ser: '', y: 0, g: 'book', ce: 0 };   // ce: 연령 적합도 하한(%, 0 = 없음), one: 'a' 작가당 1권 · 's' 시리즈당 1권(기본 둘 다 켬), au·ser: 이 작가·시리즈 책만, y: 많이 빌린 책의 연도(0 = 전체 기간), g: 도서관당 대출의 묶음(book 낱권 · set 전집)
     const SETS = ['kg', 'kdc2', 'form', 'flag', 'topic'];
     let more = new Map();  // 대표 카드 isbn → { a, s } 숨긴 같은 작가·시리즈 책 수
@@ -149,7 +149,9 @@ const tabDesc: Record<string, string> = {
     if (params.get('one')) { state.one.clear(); params.get('one').split(',').filter((v) => v === 'a' || v === 's').forEach((v) => state.one.add(v)); }
     state.au = params.get('au') || ''; state.ser = params.get('ser') || '';
     if (CE_STEPS.includes(Number(params.get('ce')))) state.ce = Number(params.get('ce'));
-    if (['cent', 'popular'].includes(params.get('tab')) || (perlib && params.get('tab') === 'perlib')) state.tab = params.get('tab');
+    // 탭: 주소에 tab 이 없으면 많이 빌린 책(2026-12-16부터 기본). 추천 도서는 tab=fit. 예전 tab=popular·cent·perlib 주소도 그대로 열린다.
+    // 예전 noisy(다른 나이 책도 보기) 토글은 없어졌다. 관련 파라미터가 있어도 무시한다
+    if (['fit', 'cent', 'popular'].includes(params.get('tab')) || (perlib && params.get('tab') === 'perlib')) state.tab = params.get('tab');
     if (state.tab === 'perlib' && params.get('g') === 'set') state.g = 'set';
     if (state.tab === 'popular' && years.includes(Number(params.get('y')))) state.y = Number(params.get('y'));
     state.lib = window.AgeShelfLib?.get() || null;
@@ -216,7 +218,6 @@ const tabDesc: Record<string, string> = {
       const sel = $('#pubSelect'); if (sel) sel.value = state.pub;
       document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === state.tab));
       const td = $('#tabDesc'); td.textContent = tabDesc[state.tab] || ''; td.hidden = !tabDesc[state.tab];
-      $('#noisyWrap').style.display = state.tab === 'popular' ? '' : 'none';
       const yb = $('#yearBar');
       if (yb) { yb.hidden = state.tab !== 'popular'; yb.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.y || 0) === state.y)); }
       const pb = $('#plBar');
@@ -229,7 +230,7 @@ const tabDesc: Record<string, string> = {
       syncLibBar();
       const p = new URLSearchParams();
       for (const f of ['kdc2', 'form', 'flag', 'topic', 'kg']) if (state[f].size) p.set(f, [...state[f]].join(','));
-      if (state.pub) p.set('pub', state.pub); if (state.ce) p.set('ce', String(state.ce)); if (state.tab !== 'fit') p.set('tab', state.tab);
+      if (state.pub) p.set('pub', state.pub); if (state.ce) p.set('ce', String(state.ce)); if (state.tab !== 'popular') p.set('tab', state.tab);
       if (state.tab === 'popular' && state.y) p.set('y', String(state.y));
       if (state.tab === 'perlib' && state.g !== 'book') p.set('g', state.g);
       if (!oneIsDefault()) p.set('one', state.one.size ? [...state.one].sort().join(',') : 'none'); if (state.au) p.set('au', state.au); if (state.ser) p.set('ser', state.ser);
@@ -285,10 +286,10 @@ const tabDesc: Record<string, string> = {
       if (state.tab === 'popular' && state.y) {
         // 그 해 대출순: yl 그 해 대출, yh 연도별 순위(hy 순서), yrk 그 해 순위, yp 전년 순위 (카드가 이력·변동 표시에 씀)
         const { m: ym, hy } = yearMap, ki = hy.indexOf(state.y), pi = hy.indexOf(state.y - 1);
-        rows = rows.filter((b) => ym.has(b.i) && (state.noisy || b.ce >= 0.2))
+        rows = rows.filter((b) => ym.has(b.i) && b.ce >= POP_CE_MIN)
           .map((b) => { const [yl, yo, yh] = ym.get(b.i); return { ...b, yl, yo, yh, yrk: yh ? yh[ki] || 0 : 0, yp: yh && pi >= 0 ? yh[pi] : 0 }; })
           .sort((x, y) => x.yo - y.yo);
-      } else if (state.tab === 'popular') rows = rows.filter((b) => b.pr > 0 && (state.noisy || b.ce >= 0.2)).sort((x, y) => x.pr - y.pr);
+      } else if (state.tab === 'popular') rows = rows.filter((b) => b.pr > 0 && b.ce >= POP_CE_MIN).sort((x, y) => x.pr - y.pr);
       else if (state.tab === 'perlib') {
         // 도서관당 대출: plo 순위, pll 대출 합, ply 연수, plb 소장 건수, plr 100곳당 연 대출, plk 대출순, pln 판 수, plx 희귀 도서 (카드가 씀)
         const pm = plData[state.g];
@@ -298,7 +299,7 @@ const tabDesc: Record<string, string> = {
       }
       else {
         rows = rows.filter((b) => b.elig);
-        // 연령 적합도순: 카드에 보이는 적합도 %(내림) 기준, 같으면 추천도순. 추천 도서는 추천도순 그대로(첫 화면 서버 카드와 같은 순서)
+        // 연령 적합도순: 카드에 보이는 적합도 %(내림) 기준, 같으면 추천도순. 추천 도서는 추천도순 그대로(고정 순서)
         if (state.tab === 'cent') rows.sort((x, y) => Math.floor(y.ce * 100) - Math.floor(x.ce * 100) || y.fit - x.fit);
         else rows.sort((x, y) => y.fit - x.fit);
       }
@@ -341,12 +342,13 @@ const tabDesc: Record<string, string> = {
     }
     async function render() {
       syncUI();
-      if (!index && !filtersActive() && state.tab === 'fit') {          // 색인 없이도 첫 화면은 서버 카드로
+      const teaserState = () => !filtersActive() && state.tab === 'popular' && !state.y;   // 서버 카드(많이 빌린 책·전체 기간·조건 없음)와 같은 목록
+      if (!index && teaserState()) {          // 색인 없이도 첫 화면은 서버 카드로
         $('#teaser').hidden = false; $('#list').innerHTML = ''; $('#listInfo').textContent = '';
         return;
       }
       $('#listInfo').textContent = '불러오는 중…';
-      if (!index) $('#teaser').hidden = true;     // 첫 화면 카드는 추천 도서·필터 없음 전용 — 다른 탭·필터 결과인 것처럼 남겨 두지 않는다
+      if (!index) $('#teaser').hidden = true;     // 첫 화면 카드는 많이 빌린 책(전체 기간)·필터 없음 전용 — 다른 탭·필터 결과인 것처럼 남겨 두지 않는다
       const want = `${state.tab}|${state.y}|${state.g}`;       // 불러오는 사이 탭·연도·묶음을 바꿨으면 나중 요청이 그린다
       try { await Promise.all([loadIndex(), loadLibSet(), loadYear(), loadPerlib()]); }
       catch (e) { $('#listInfo').textContent = '목록 데이터를 불러오지 못했습니다. 새로고침(Ctrl+F5) 해 주세요.'; console.error(e); return; }
@@ -431,7 +433,6 @@ const tabDesc: Record<string, string> = {
     document.querySelectorAll('.tabs button').forEach((btn) => btn.addEventListener('click', () => { state.tab = btn.dataset.tab; render(); }));
     document.querySelectorAll('#yearBar .chip').forEach((c) => c.addEventListener('click', () => { state.y = Number(c.dataset.y || 0); render(); }));
     document.querySelectorAll('#plBar .chip').forEach((c) => c.addEventListener('click', () => { state.g = c.dataset.g; render(); }));
-    $('#showNoisy').addEventListener('change', (e) => { state.noisy = e.target.checked; render(); });
     $('#moreBtn').addEventListener('click', renderMore);
     // 카드 태그(형태·주제) → 그 조건으로 거르기, 이미 걸린 태그를 다시 누르면 해제
     document.addEventListener('click', (e) => {
@@ -447,8 +448,8 @@ const tabDesc: Record<string, string> = {
     if ('IntersectionObserver' in window) {
       new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting) && !$('#moreBtn').hidden) renderMore(); }, { rootMargin: '600px' }).observe($('#more'));
     }
-    if (filtersActive() || state.tab !== 'fit') render();
-    else { render(); loadIndex().then(() => { if (!filtersActive() && state.tab === 'fit') render(); }).catch(() => {}); }
+    if (filtersActive() || state.tab !== 'popular' || state.y) render();
+    else { render(); loadIndex().then(() => { if (!filtersActive() && state.tab === 'popular' && !state.y) render(); }).catch(() => {}); }
   </script>
 </Base>
 

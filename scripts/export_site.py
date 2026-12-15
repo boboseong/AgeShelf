@@ -124,9 +124,7 @@ def book_card(b: pd.Series) -> dict:
         "upper": [int(b.get(f"upper_{a}", b[f"loan_{a}"])) for a in ALL_AGES],
         "prof": [float(b[f"prof_{a}"]) for a in ALL_AGES],
         "loans": [int(b[f"loan_{a}"]) for a in ALL_AGES],
-        "lifts": [float(b[f"lift_{a}"]) for a in ALL_AGES],
         "cents": [float(b.get(f"cent_{a}", 0.0)) for a in ALL_AGES],
-        "specs": [float(b.get(f"spec_{a}", 0.0)) for a in ALL_AGES],
         "fits": [round(float(b.get(f"fit_{a}", 0.0)), 1) for a in ALL_AGES],
         "pops": [round(float(b.get(f"pop_{a}", 0.0)), 1) for a in ALL_AGES],
         "obs": [bool(b[f"obs_{a}"]) for a in ALL_AGES],
@@ -143,8 +141,6 @@ def write_shards(books: pd.DataFrame, out_dir: Path, nshards: int = 1000) -> Non
         card.pop("upper", None)                       # 조각 용량 절감
         card["prof"] = [round(v, 3) for v in card["prof"]]
         card["cents"] = [round(v, 2) for v in card["cents"]]
-        card["specs"] = [round(v, 1) for v in card["specs"]]
-        card["lifts"] = [round(v, 2) for v in card["lifts"]]
         tail = str(b.isbn13)[-3:]
         shards[tail if tail.isdigit() else "xxx"][b.isbn13] = card
     total = 0
@@ -319,10 +315,22 @@ def write_age_index(a: int, ranks_a: pd.DataFrame, books: pd.DataFrame, extra: s
     return index, facets
 
 
+POP_CE_MIN = 0.2                  # '많이 빌린 책'(전체 기간·연도별)은 색인 적합도(cent 소수 둘째 자리) 이 값 이상만 — [age].astro compute() 와 같게
+
+
+def popular_candidates(index: dict, ranks_a: pd.DataFrame) -> pd.DataFrame:
+    """'많이 빌린 책'(전체 기간) 목록의 후보를 색인 행에서 그대로 뽑는다: 인기순위(14열) > 0, 적합도(15열) >= POP_CE_MIN,
+    인기순위 오름차순(같으면 색인 순서 — 브라우저의 안정 정렬과 같게). 반환: ranks_a 의 행을 그 순서로."""
+    cand = [(r[14], k, r[0]) for k, r in enumerate(index["rows"]) if r[14] > 0 and r[15] >= POP_CE_MIN]
+    cand.sort()
+    by = ranks_a.drop_duplicates("isbn13").set_index("isbn13", drop=False)
+    return by.loc[[i for _, _, i in cand]]
+
+
 def teaser_one_per(el: pd.DataFrame, books: pd.DataFrame, n: int) -> tuple[pd.DataFrame, dict]:
-    """추천 도서 첫 화면 카드: 사이트 기본값('작가당 1권'·'시리즈당 1권' 켬)을 적용한 앞 n 권과 대표 카드별 숨긴 책 수.
+    """첫 화면 카드(나이 페이지는 '많이 빌린 책', 홈 표지 줄은 추천 도서): 사이트 기본값('작가당 1권'·'시리즈당 1권' 켬)을 적용한 앞 n 권과 대표 카드별 숨긴 책 수.
     card.js 의 AgeShelfOnePer 와 같은 규칙이어야 첫 화면과 색인을 불러온 뒤의 목록이 같다:
-    후보(el, 추천도순)에서 같은 책 다른 판(wk)은 앞 한 권 → 같은 작가(ak, 빈 값 제외)·같은 시리즈(sk)는 앞 한 권.
+    후보(el, 목록 순서)에서 같은 책 다른 판(wk)은 앞 한 권 → 같은 작가(ak, 빈 값 제외)·같은 시리즈(sk)는 앞 한 권.
     숨긴 수는 판을 합친 후보 전체에서 그 작가·시리즈 책 수 - 1 (카드의 "같은 작가 책 +N권")."""
     seen_w, works = set(), []
     for i in el.isbn13:
@@ -591,8 +599,8 @@ def main():
         def rows(df, more=None):
             out = []
             for _, x in df.iterrows():
-                c = book_card(books.loc[x.isbn13]); c["loan_count"] = int(x.loan_count); c["lift"] = float(x.lift)
-                c["cent"] = float(x.get("cent", 0.0)); c["spec"] = float(x.get("spec", 0.0))
+                c = book_card(books.loc[x.isbn13]); c["loan_count"] = int(x.loan_count)
+                c["cent"] = round(float(x.get("cent", 0.0)), 2)     # 색인 행과 같은 반올림 → 카드의 적합도 %가 색인 카드와 같다
                 c["fit"] = float(x.fit_score); c["observed"] = bool(x.observed)
                 if more is not None:
                     c["more"] = more[x.isbn13]
@@ -601,10 +609,12 @@ def main():
                 out.append(c)
             return out
         used.update(pop.isbn13); used.update(fit.isbn13)          # 상세 대상 집계(n_books_site)는 300권 기준으로 유지
+        # fit: 홈 나이별 표지 줄(추천 도서 상위). pop: 나이 페이지 첫 화면(기본 탭 '많이 빌린 책', 전체 기간)
         teaser, more = teaser_one_per(r[r.fit_rank.notna()].sort_values("fit_rank"), books, TEASER_N)
         index, facets = write_index(a, r)
         names = index["_names"]
-        payload = {"age": a, "fit": rows(teaser, more), "facets": facets,
+        pop_teaser, pop_more = teaser_one_per(popular_candidates(index, r), books, TEASER_N)
+        payload = {"age": a, "fit": rows(teaser, more), "pop": rows(pop_teaser, pop_more), "facets": facets,
                    "n_eligible": index["n_eligible"], "n_index": index["n"]}
         (SITE_DATA / "ages" / f"{a}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     old_books = SITE_DATA / "books.json"            # 개월 수 페이지(2026-12-16 삭제)만 쓰던 풀
