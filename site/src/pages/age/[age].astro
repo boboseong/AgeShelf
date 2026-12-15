@@ -14,7 +14,7 @@ const facets = data.facets ?? { kdc2: [], form: [], pub: [], flag: [], topic: []
 const kdc2Names: Record<string, string> = (meta as any).kdc2_names ?? {};
 const flagTags: string[] = (meta as any).flag_tags ?? [];
 const topics: string[] = (meta as any).topics ?? [];
-const profAges: number[] = meta.profile_ages;
+const profAges: number[] = (meta as any).bar_ages ?? meta.profile_ages.filter((a: number) => a <= 10);   // 막대는 1~10세만 (점수는 1~13세)
 const base = SITE_BASE;
 const holdings = (meta as any).holdings ?? { regions: [], n_books: 0, n_libs: 0 };
 const regionNames: Record<string, string> = (meta as any).region_names ?? {};
@@ -31,6 +31,13 @@ for (const row of facets.kdc2 as any[]) { const g = String(row[0])[0] ?? ''; (gr
 const groupName = (g: string) => kdc1Names[g] ?? groups[g]?.[0]?.[2] ?? '기타';
 const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: number, r: any) => s + r[3], 0)) - (groups[x].reduce((s: number, r: any) => s + r[3], 0)));
 const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
+// 탭 버튼 줄 아래 한 줄 설명 (많이 빌린 책은 없음). 첫 화면은 추천 도서
+const josa = (w: string) => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '이' : '가'; };
+const tabDesc: Record<string, string> = {
+  fit: `${label}${josa(label)} 많이 빌렸고, 빌린 아이들 나이가 ${label} 근처에 몰린 책부터 보여 줍니다.`,
+  cent: `빌린 아이들 나이가 ${label}에 가장 가까운 책부터 보여 줍니다. 대출이 적은 책도 앞에 올 수 있습니다.`,
+  perlib: `그 책을 가진 도서관 한 곳에서 ${label}${josa(label)} 얼마나 자주 빌렸는지로 줄 세웁니다. 덜 알려졌지만 있는 곳에서는 자주 빌려 가는 책이 올라옵니다.`,
+};
 ---
 <Base title={`${label} 인기 도서`}>
   <h2>{label}</h2>
@@ -58,8 +65,8 @@ const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
     </div>
     <div class="fgroup"><div class="flabel">한 권씩</div>
       <div class="fchips">
-        <button class="chip" data-one="a" type="button" title="같은 작가 책은 지금 순서에서 가장 앞선 한 권만 보여 줍니다">작가당 1권</button>
-        <button class="chip" data-one="s" type="button" title="같은 시리즈 책은 지금 순서에서 가장 앞선 한 권만 보여 줍니다">시리즈당 1권</button>
+        <button class="chip on" data-one="a" type="button" title="같은 작가 책은 지금 순서에서 가장 앞선 한 권만 보여 줍니다 (기본으로 켜져 있습니다)">작가당 1권</button>
+        <button class="chip on" data-one="s" type="button" title="같은 시리즈 책은 지금 순서에서 가장 앞선 한 권만 보여 줍니다 (기본으로 켜져 있습니다)">시리즈당 1권</button>
       </div>
     </div>
     {(facets.topic ?? []).length > 0 && <div class="fgroup"><div class="flabel">주제</div>
@@ -93,6 +100,7 @@ const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
     {perlib && <button data-tab="perlib">도서관당 대출</button>}
     <label id="noisyWrap" class="sub" style="margin:0 0 0 auto;font-size:12px;display:none"><input type="checkbox" id="showNoisy" /> 타연령 책도 보기</label>
   </div>
+  <p class="tabdesc" id="tabDesc">{tabDesc.fit}</p>
   {years.length > 0 && <div id="yearBar" class="fchips" style="margin:0 0 10px" hidden>
     <span class="sub" style="margin:0;font-size:12px">기간</span>
     <button class="chip on" data-y="" type="button">전체 기간</button>
@@ -113,7 +121,7 @@ const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
     <span id="moreInfo" class="sub" style="margin:0"></span>
   </div>
 
-  <script is:inline define:vars={{ age, label, profAges, base, kdc1Names, kdc2Names, flagTags, topics, regionNames, nEligible, nIndex, years, yearMin, perlib }}>
+  <script is:inline define:vars={{ age, label, profAges, base, kdc1Names, kdc2Names, flagTags, topics, regionNames, nEligible, nIndex, years, yearMin, perlib, tabDesc }}>
     const $ = (s) => document.querySelector(s);
     const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const PAGE = 100;
@@ -122,8 +130,11 @@ const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
     const ceOK = (b, t) => !t || Math.floor((b.ce ?? 0) * 100) >= t;
     let ceCounts = null;   // 하한 → 지금 탭·다른 필터에서 그 하한을 고르면 남는 권수 (칩 옆 숫자)
     // kg: 분야 대분류(KDC 첫 자리), kdc2: 소분류. 같은 대분류에서 소분류를 고르면 그 소분류만, 아니면 대분류 전체
+    // 작가당 1권·시리즈당 1권은 기본으로 켠다 (2026-12-16). 주소: 둘 다 켬 = one 없음(예전 one=a,s 도 같은 뜻), one=a·one=s 하나만, one=none 둘 다 끔
+    const ONE_DEFAULT = ['a', 's'];
+    const oneIsDefault = () => state.one.size === ONE_DEFAULT.length && ONE_DEFAULT.every((v) => state.one.has(v));
     const state = { kg: new Set(), kdc2: new Set(), form: new Set(), flag: new Set(), topic: new Set(), pub: '', lib: null, tab: 'fit', noisy: false,
-      one: new Set(), au: '', ser: '', y: 0, g: 'book', ce: 0 };   // ce: 연령 적합도 하한(%, 0 = 없음), one: 'a' 작가당 1권 · 's' 시리즈당 1권, au·ser: 이 작가·시리즈 책만, y: 많이 빌린 책의 연도(0 = 전체 기간), g: 도서관당 대출의 묶음(book 낱권 · set 전집)
+      one: new Set(ONE_DEFAULT), au: '', ser: '', y: 0, g: 'book', ce: 0 };   // ce: 연령 적합도 하한(%, 0 = 없음), one: 'a' 작가당 1권 · 's' 시리즈당 1권(기본 둘 다 켬), au·ser: 이 작가·시리즈 책만, y: 많이 빌린 책의 연도(0 = 전체 기간), g: 도서관당 대출의 묶음(book 낱권 · set 전집)
     const SETS = ['kg', 'kdc2', 'form', 'flag', 'topic'];
     let more = new Map();  // 대표 카드 isbn → { a, s } 숨긴 같은 작가·시리즈 책 수
     let index = null, loading = null, libSet = null, libSetCode = null;
@@ -135,7 +146,7 @@ const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
     const params = new URLSearchParams(location.search);
     for (const f of SETS) (params.get(f) || '').split(',').filter(Boolean).forEach((v) => state[f].add(v));
     state.pub = params.get('pub') || '';
-    (params.get('one') || '').split(',').filter((v) => v === 'a' || v === 's').forEach((v) => state.one.add(v));
+    if (params.get('one')) { state.one.clear(); params.get('one').split(',').filter((v) => v === 'a' || v === 's').forEach((v) => state.one.add(v)); }
     state.au = params.get('au') || ''; state.ser = params.get('ser') || '';
     if (CE_STEPS.includes(Number(params.get('ce')))) state.ce = Number(params.get('ce'));
     if (['cent', 'popular'].includes(params.get('tab')) || (perlib && params.get('tab') === 'perlib')) state.tab = params.get('tab');
@@ -153,8 +164,9 @@ const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
       state.form.forEach((v) => out.push(['form', v, v]));
       state.flag.forEach((v) => out.push(['flag', v, flagTags[Number(v)] || v]));
       if (state.pub) out.push(['pub', '', state.pub]);
-      if (state.one.has('a')) out.push(['one', 'a', '작가당 1권']);
-      if (state.one.has('s')) out.push(['one', 's', '시리즈당 1권']);
+      // 1권 토글은 기본으로 켜져 있어 끈 것만 조건으로 보인다(✕ 를 누르면 다시 켠다)
+      if (!state.one.has('a')) out.push(['one', 'a', '같은 작가 모두 보기']);
+      if (!state.one.has('s')) out.push(['one', 's', '같은 시리즈 모두 보기']);
       if (state.au) out.push(['au', '', `작가: ${state.au}`]);
       if (state.ser) out.push(['ser', '', `시리즈: ${state.ser}`]);
       return out;
@@ -162,11 +174,12 @@ const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
     function removeCondition(k, v) {
       if (k === 'ce') state.ce = 0;
       else if (k === 'pub' || k === 'au' || k === 'ser') state[k] = '';
+      else if (k === 'one') state.one.add(v);
       else if (k === 'kg') { state.kg.delete(v); [...state.kdc2].filter((c) => c[0] === v).forEach((c) => state.kdc2.delete(c)); }
       else state[k]?.delete(v);
     }
     function clearConditions() {   // 도서관 선택은 따로 해제한다
-      SETS.forEach((f) => state[f].clear()); state.pub = ''; state.one.clear(); state.au = ''; state.ser = ''; state.ce = 0;
+      SETS.forEach((f) => state[f].clear()); state.pub = ''; state.one = new Set(ONE_DEFAULT); state.au = ''; state.ser = ''; state.ce = 0;
     }
     function filtersActive() { return conditions().length > 0 || !!state.lib; }
     function kdcOK(k2) {
@@ -202,6 +215,7 @@ const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
       });
       const sel = $('#pubSelect'); if (sel) sel.value = state.pub;
       document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === state.tab));
+      const td = $('#tabDesc'); td.textContent = tabDesc[state.tab] || ''; td.hidden = !tabDesc[state.tab];
       $('#noisyWrap').style.display = state.tab === 'popular' ? '' : 'none';
       const yb = $('#yearBar');
       if (yb) { yb.hidden = state.tab !== 'popular'; yb.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.y || 0) === state.y)); }
@@ -218,7 +232,7 @@ const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
       if (state.pub) p.set('pub', state.pub); if (state.ce) p.set('ce', String(state.ce)); if (state.tab !== 'fit') p.set('tab', state.tab);
       if (state.tab === 'popular' && state.y) p.set('y', String(state.y));
       if (state.tab === 'perlib' && state.g !== 'book') p.set('g', state.g);
-      if (state.one.size) p.set('one', [...state.one].sort().join(',')); if (state.au) p.set('au', state.au); if (state.ser) p.set('ser', state.ser);
+      if (!oneIsDefault()) p.set('one', state.one.size ? [...state.one].sort().join(',') : 'none'); if (state.au) p.set('au', state.au); if (state.ser) p.set('ser', state.ser);
       history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : ''));
     }
     async function loadIndex() {
@@ -440,6 +454,7 @@ const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
 
 <style is:global>
   .calc { color:var(--accent2); white-space:nowrap; }
+  .tabdesc { margin:-6px 0 10px; font-size:12px; color:var(--muted); line-height:1.5; }
   .libbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; font-size:14px; margin:0 0 10px; }
   .libbar select { padding:4px 6px; border:1px solid var(--line); border-radius:8px; font-size:13px; max-width:100%; background:#fff; }
   #libPick { display:flex; flex-wrap:wrap; gap:6px; }

@@ -104,6 +104,22 @@ def title_heads(title) -> tuple[str, str]:
     return "", _strip_vol(t)
 
 
+# 시리즈 별칭: 일반 규칙으로는 갈라지는 시리즈를 손으로 묶는다. 위 우선순위보다 먼저 본다.
+# (정규화 제목에 들어 있어야 할 말, 대표 작가 키) → (시리즈 키, 표시 이름). 키끼리 잇지 않고 책마다 하나만 고르는 방식은 그대로다.
+#   100층짜리 집: 북뱅크가 부가기호 4(전집)로 내 전집 규칙(ISBN 앞 9자리·출판년별)에 걸려 권·판마다 키가 달랐다 (2026-12-16)
+SERIES_ALIAS: list[tuple[str, str, str, str]] = [
+    ("100층짜리집", "이와이도시오", "x:100층짜리집|이와이도시오", "100층짜리 집"),
+]
+
+
+def series_alias(title: str, ak: str) -> tuple[str, str] | None:
+    t = _norm(title)
+    for pat, who, key, name in SERIES_ALIAS:
+        if pat in t and ak == who:
+            return key, name
+    return None
+
+
 def build_groups(books: pd.DataFrame) -> pd.DataFrame:
     """books(isbn13 색인, bookname·authors·vol·publication_year·addition_symbol·form·publisher_norm) →
     DataFrame[ak, an, wk, sk, sn] (isbn13 색인). ak/an 대표 작가 키·이름, wk 판 묶음 키, sk/sn 시리즈 키·이름.
@@ -127,7 +143,11 @@ def build_groups(books: pd.DataFrame) -> pd.DataFrame:
         wk.append(f"{t}|{vol[i]}|{who}" if who and t else f"i:{isbns[i]}")
         marked, plain = title_heads(titles[i])
         mk, pk = _norm(marked), _norm(plain)
-        if mk and (pub[i] or ak[i]):
+        alias = series_alias(titles[i], ak[i])
+        if alias:
+            sk.append(alias[0])                                       # 0) 손으로 묶은 시리즈 (SERIES_ALIAS)
+            sn.append(alias[1])
+        elif mk and (pub[i] or ak[i]):
             sk.append(f"m:{mk}|{pub[i] or ak[i]}")                  # (시리즈명) / 시리즈명 :부제 → 출판사(없으면 작가)별
             sn.append(marked)
         elif form[i] == "전집" and len(isbns[i]) == 13 and year[i] and add[i]:

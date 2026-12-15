@@ -1,9 +1,11 @@
 """books_metrics / age_ranks / book_tags / holdings → 사이트 데이터
 
-  site/src/data/meta.json, ages/{a}.json(첫 화면 60권 + 필터 facet), books.json(개월 수 페이지 풀: 나이별 상위 300권 합집합)
+  site/src/data/meta.json, ages/{a}.json(첫 화면 60권 + 필터 facet)
   상세 페이지는 정적 생성 없이 /b/?isbn= 이 조각(books/NNN.json)에서 그린다 (2026-09-10 완전 전환)
   site/public/data/index/{a}.json   나이별 얇은 색인: 후보 전체 + 인기순 상위 (필터·정렬·더 보기용)
-  site/public/data/search_index.json 검색 색인(전체 도서, 압축 행)
+  site/public/data/search/title.json  검색 제목 색인(전체 도서: 제목·저자·출판사·필터·순위용, ISBN 순 열 묶음)
+  site/public/data/search/card/{k}.json 검색 결과 카드의 표지·막대 (제목 색인 행 순서로 SEARCH_CHUNK 행씩, 보이는 결과만 받는다)
+  site/public/data/search/kw.json     검색 내용 색인(책소개 키워드, 제목 색인 행 번호로)
   site/public/data/books/NNN.json   전체 상세 조각,  libs.json / libs/{code}.json 소장 정보
   site/public/data/year/{연도}/{나이}.json 연도별 대출순,  perlib/{나이}.json 도서관당 대출 (둘 다 카드 정보는 나이 색인에서)
 
@@ -36,11 +38,13 @@ SITE_DATA = ROOT / "site" / "src" / "data"
 PUB = ROOT / "site" / "public" / "data"
 SHOW_AGES = list(range(1, 8))     # 사이트 노출 1~7세 (0세 코호트는 기관 대출 오염으로 제외, 1세를 "0~1세"로 표기)
 AGE_LABELS = {1: "0~1세"}
-ALL_AGES = list(range(1, 14))     # 프로필 막대 (실제로는 books 컬럼에서 재계산)
-TOP_N = 300                       # 나이별 fit/pop 각 300권 → books.json(개월 수 페이지 풀)에 포함
+ALL_AGES = list(range(1, 14))     # 점수·상세 조각의 나이 (실제로는 books 컬럼에서 재계산)
+BAR_AGES = list(range(1, 11))     # 화면 막대·상세 표에 보이는 나이 (2026-12-16 사용자 결정: 1~10세만. 점수 계산은 ALL_AGES 그대로)
+TOP_N = 300                       # 나이별 fit/pop 각 300권 → 상세 대상(n_books_site) 집계
 TEASER_N = 60                     # 나이 페이지 HTML 에 박는 첫 화면 카드 수 (나머지는 색인에서 클라이언트가 그림)
 POP_EXTRA = 3000                  # 색인에 추가로 넣는 인기순 상위(자격 미달 포함)
 SEARCH_MAX = None                 # 검색 색인 도서 수 (None = 전체)
+SEARCH_CHUNK = 500                # 검색 카드 조각(표지·막대) 하나의 행 수 (작을수록 결과 60권에 받는 양이 준다, 약 8KB gzip)
 SITE_MIN_TOTAL = 30               # 사이트 전체(검색·상세 조각·소장 파일·색인) 수록 하한: 총 대출 30건 (2026-09-13 사용자 결정)
 POOL_PUBLISHERS = 60              # 나이별 출판사 facet 수 (그 나이 후보 도서 수 기준 상위)
 FLAG_TAGS = ["요즘 인기", "베스트셀러", "여러 나이 스테디", "10년 스테디셀러", "먼저 보기 좋은", "커서도 보는"]
@@ -82,8 +86,8 @@ def flag_bits(b: pd.Series) -> int:
 
 
 def prof_q(b: pd.Series) -> str:
-    """나이별 비중(0~1)을 최고점 대비 0~35 로 양자화한 13글자 문자열 (막대 표시용)."""
-    vals = [float(b[f"prof_{a}"]) for a in ALL_AGES]
+    """막대에 보이는 나이(BAR_AGES, 1~10세)의 비중을 그 안의 최고점 대비 0~35 로 양자화한 10글자 문자열 (막대 표시용)."""
+    vals = [float(b.get(f"prof_{a}", 0.0)) for a in BAR_AGES]
     m = max(vals) or 1.0
     return "".join(Q36[min(35, int(round(35 * v / m)))] for v in vals)
 
@@ -232,7 +236,7 @@ def write_age_index(a: int, ranks_a: pd.DataFrame, books: pd.DataFrame, extra: s
     """나이 a 의 얇은 색인(후보 전체 + 인기순 상위)과 facet 요약.
     extra: 연도별 대출순·도서관당 대출에 나오는 책. 색인에 없으면 인기순위 0(전 기간 '많이 빌린 책'에는 안 나옴)으로 덧붙인다.
     행: [isbn, 제목, 저자, 출판사idx, 연도, 표지[prefix,rest], 밴드, 중앙나이, 형태코드, 그림책, kdc2, 형태idx,
-         성격비트, 추천도, 인기순위, 위치, 대출, 시리즈idx, 비중13자, 자격, 주제비트, 작가idx, 판idx]
+         성격비트, 추천도, 인기순위, 위치, 대출, 시리즈idx, 비중10자(1~10세), 자격, 주제비트, 작가idx, 판idx]
     시리즈·작가 idx 는 이 색인의 series/authors(이름) 목록 위치, 판idx 가 같은 행은 같은 책의 다른 판.
     셋 다 이 색인 안에 2권 이상인 묶음에만 번호를 주고 나머지는 -1 (한 권짜리 이름까지 실으면 색인이 30% 커진다)."""
     el = ranks_a[ranks_a.fit_rank.notna()].sort_values("fit_rank")
@@ -308,9 +312,132 @@ def write_age_index(a: int, ranks_a: pd.DataFrame, books: pd.DataFrame, extra: s
     facets["kdc2"].sort(key=lambda r: (r[0][:1], -r[3]))
     facets["form"].sort(key=lambda r: -r[1])
     index = {"age": a, "n_eligible": int(len(el_works)), "n": len(rows), "pubs": pub_names, "forms": FORMS,
-             "cover_prefix": COVER_PREFIX, "ages": ALL_AGES,
+             "cover_prefix": COVER_PREFIX, "ages": BAR_AGES,
              "series": names["sk"], "authors": names["ak"], "rows": rows}
+    # 첫 화면 카드의 "같은 작가·시리즈 +N권" 버튼이 색인 카드와 같은 이름(필터 au=·ser= 값)을 쓰도록 키 → 이름
+    index["_names"] = {"ak": {k: names["ak"][i] for k, i in ids["ak"].items()}, "sk": {k: names["sk"][i] for k, i in ids["sk"].items()}}
     return index, facets
+
+
+def teaser_one_per(el: pd.DataFrame, books: pd.DataFrame, n: int) -> tuple[pd.DataFrame, dict]:
+    """추천 도서 첫 화면 카드: 사이트 기본값('작가당 1권'·'시리즈당 1권' 켬)을 적용한 앞 n 권과 대표 카드별 숨긴 책 수.
+    card.js 의 AgeShelfOnePer 와 같은 규칙이어야 첫 화면과 색인을 불러온 뒤의 목록이 같다:
+    후보(el, 추천도순)에서 같은 책 다른 판(wk)은 앞 한 권 → 같은 작가(ak, 빈 값 제외)·같은 시리즈(sk)는 앞 한 권.
+    숨긴 수는 판을 합친 후보 전체에서 그 작가·시리즈 책 수 - 1 (카드의 "같은 작가 책 +N권")."""
+    seen_w, works = set(), []
+    for i in el.isbn13:
+        w = books.at[i, "wk"]
+        if w in seen_w:
+            continue
+        seen_w.add(w)
+        works.append(i)
+    ak = {i: books.at[i, "ak"] for i in works}
+    sk = {i: books.at[i, "sk"] for i in works}
+    cnt_a = pd.Series([v for v in ak.values() if v]).value_counts().to_dict()
+    cnt_s = pd.Series(list(sk.values())).value_counts().to_dict()
+    seen_a, seen_s, keep, more = set(), set(), [], {}
+    for i in works:
+        a_, s_ = ak[i], sk[i]
+        if (a_ and a_ in seen_a) or s_ in seen_s:
+            continue
+        if a_:
+            seen_a.add(a_)
+        seen_s.add(s_)
+        keep.append(i)
+        more[i] = {"a": int(cnt_a[a_]) - 1 if a_ else 0, "s": int(cnt_s[s_]) - 1}
+        if len(keep) >= n:
+            break
+    return el.set_index("isbn13", drop=False).loc[keep], more
+
+
+_AU_DROP = re.compile(r"(옮긴이|옮김|번역|역자|감수|해설|^역\s*:|\s역$|\(역\)|\[역\])")
+_AU_ROLE = r"(?:글·그림|그림·글|글그림|지은이|지음|그린이|글쓴이|엮은이|엮음|원작|그림|글|저자|편저|편|기획|구성|사진|만화|저|작)"
+_AU_ROLES = _AU_ROLE + r"(?:\s*[·/]\s*" + _AU_ROLE + r")*"
+
+
+def author_short(authors) -> str:
+    """검색 제목 색인용 저자: 옮긴이·감수는 빼고 '글:'·'그림'·'지음' 같은 역할 말을 지워 이름만 쉼표로 (색인 크기 절감).
+    다 지워지면(옮긴이만 있는 책 등) 원문 앞 30자."""
+    raw = str(authors or "")
+    out = []
+    for seg in re.split(r"\s*[;,]\s*", raw):
+        seg = seg.strip()
+        if not seg or _AU_DROP.search(seg):
+            continue
+        seg = re.sub(r"^" + _AU_ROLES + r"\s*:\s*", "", seg)
+        seg = re.sub(r"\s*[\[(]" + _AU_ROLES + r"[\])]\s*$", "", seg)
+        seg = re.sub(r"\s+" + _AU_ROLES + r"\s*$", "", seg)
+        if seg:
+            out.append(seg)
+    return (", ".join(out) or raw)[:30]
+
+
+def write_search(books: pd.DataFrame) -> int:
+    """검색 색인을 셋으로 나눠 쓴다 (2026-12-16: 34MB 한 파일 → 제목 색인을 먼저 받아 바로 보이고, 내용 색인은 나중에 덧붙인다).
+      search/title.json   행 = ISBN 순(인접 ISBN 은 같은 출판사·시리즈라 압축이 잘 된다). 열 묶음:
+                          i ISBN(앞 행과의 차, 숫자가 아닌 ISBN 은 문자열 그대로), t 제목, a 저자(author_short), p 출판사 번호(pubs),
+                          c 총 대출, k kdc2, f 형태 번호(forms), g 성격 비트, o 주제 비트, x 그림책 (+ bands: 카드 조각 b 의 이름표)
+      search/card/{k}.json 행 k*SEARCH_CHUNK 부터 SEARCH_CHUNK 행: cv 표지(cover_short), pf 비중 10자(prof_q), y 출판년(0 = 없음),
+                          b 추천 연령 번호(bands) — 표시에만 쓰는 값이라 화면에 보이는 결과의 조각만 받는다 (제목 색인 gzip 2MB 이하 유지)
+      search/kw.json      r 키워드가 있는 행 번호(앞 값과의 차), kw 키워드 문자열(공백 구분, 가중치 순)
+    반환: 수록 도서 수."""
+    out = PUB / "search"
+    if out.exists():
+        shutil.rmtree(out)
+    (out / "card").mkdir(parents=True)
+    old = PUB / "search_index.json"
+    if old.exists():
+        old.unlink()
+    rows = books if not SEARCH_MAX else books.sort_values("total_loans", ascending=False).head(SEARCH_MAX)
+    rows = rows.sort_index()                       # 색인이 isbn13
+    pubs: dict[str, int] = {}
+    bands: dict[str, int] = {}
+    cols: dict[str, list] = {k: [] for k in "itapckfgox"}
+    kw_r, kw_w, cv, pf, ys, bs = [], [], [], [], [], []
+    prev, prev_kw = 0, 0
+    for n_, b in enumerate(rows.itertuples()):
+        row = rows.loc[b.isbn13]
+        isbn = str(b.isbn13)
+        if isbn.isdigit() and len(isbn) <= 15 and not isbn.startswith("0"):   # 앞자리 0 은 숫자로 바꾸면 사라진다
+            cols["i"].append(int(isbn) - prev)
+            prev = int(isbn)
+        else:
+            cols["i"].append(isbn)
+        pub = (b.publisher or "").strip()[:15]
+        cols["t"].append((b.bookname or "").strip())
+        cols["a"].append(author_short(b.authors))
+        cols["p"].append(pubs.setdefault(pub, len(pubs)))
+        cols["c"].append(int(b.total_loans))
+        y = re.sub(r"\D", "", str(b.publication_year or ""))[:4]
+        ys.append(int(y) if y else 0)
+        bs.append(bands.setdefault(str(b.band or ""), len(bands)))
+        cols["k"].append(str(row.get("kdc2", "") or ""))
+        form = str(row.get("form", "") or "")
+        cols["f"].append(FORMS.index(form) if form in FORMS else 4)
+        cols["g"].append(flag_bits(row))
+        cols["o"].append(int(row.get("topic_bits", 0) or 0))
+        cols["x"].append(1 if bool(b.is_picture) else 0)
+        cv.append(cover_short(b.bookImageURL))
+        pf.append(prof_q(row))
+        kw = " ".join(w for w, _ in (json.loads(row["kw"]) if row.get("kw", "") else []))
+        if kw:
+            kw_r.append(n_ - prev_kw)
+            prev_kw = n_
+            kw_w.append(kw)
+
+    def dump(path: Path, obj) -> int:
+        path.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        return path.stat().st_size
+    n = len(rows)
+    t_size = dump(out / "title.json", {"n": n, "chunk": SEARCH_CHUNK, "cover_prefix": COVER_PREFIX, "forms": FORMS,
+                                       "pubs": list(pubs), "bands": list(bands), **cols})
+    c_size = sum(dump(out / "card" / f"{k}.json", {"cv": cv[s:s + SEARCH_CHUNK], "pf": pf[s:s + SEARCH_CHUNK],
+                                                                 "y": ys[s:s + SEARCH_CHUNK], "b": bs[s:s + SEARCH_CHUNK]})
+                 for k, s in enumerate(range(0, n, SEARCH_CHUNK)))
+    k_size = dump(out / "kw.json", {"r": kw_r, "kw": kw_w})
+    print(f"검색 색인: {n:,}권 · 제목 {t_size / 1e6:.1f} MB · 카드 {(n + SEARCH_CHUNK - 1) // SEARCH_CHUNK}조각 {c_size / 1e6:.1f} MB · "
+          f"내용(키워드 {len(kw_w):,}권) {k_size / 1e6:.1f} MB → site/public/data/search/")
+    return n
 
 
 def export_holdings(src: Path, keep: set[str] | None = None) -> dict:
@@ -366,6 +493,7 @@ def main():
     ap.add_argument("--years-only", "--perlib-only", dest="years_only", action="store_true",
                     help="연도별 대출순·도서관당 대출만 반영: 나이 색인(index)·연도 파일(year)·도서관당 파일(perlib)·"
                          "meta 의 years/perlib/build 만 다시 쓰고 상세 조각·소장 파일·검색 색인·첫 화면 카드는 건드리지 않는다")
+    ap.add_argument("--search-only", action="store_true", help="검색 색인(search/)과 search_meta 만 다시 쓴다")
     args = ap.parse_args()
     src = ROOT / "data" / ("sample" if args.sample else "processed")
     books = pd.read_parquet(src / "books_metrics.parquet").set_index("isbn13", drop=False)
@@ -375,7 +503,7 @@ def main():
     ranks = ranks[ranks.isbn13.isin(books.index)]
     print(f"수록 하한 총 대출 {SITE_MIN_TOTAL}건: {n_all:,} → {len(books):,}권")
     holdings_meta = {}
-    if not args.years_only:
+    if not args.years_only and not args.search_only:
         # 이전 빌드의 조각·소장 파일이 남지 않도록 비운다
         for d in (PUB / "books", PUB / "libs"):
             if d.exists():
@@ -408,6 +536,10 @@ def main():
     print(f"묶음: 작가 {books.ak[books.ak != ''].nunique():,}명 · 판 묶음 {books.wk.nunique():,}(도서 {len(books):,}) · 시리즈 {books.sk.nunique():,}")
     global ALL_AGES
     ALL_AGES = sorted(int(c[5:]) for c in books.columns if c.startswith("prof_"))
+    if args.search_only:
+        n_search = write_search(books)
+        (SITE_DATA / "search_meta.json").write_text(json.dumps({"n": n_search}), encoding="utf-8")
+        return
     show = [a for a in SHOW_AGES if a in ALL_AGES]
 
     (SITE_DATA / "ages").mkdir(parents=True, exist_ok=True)
@@ -420,7 +552,16 @@ def main():
         extra = (set(yr[yr.age == a].isbn13) if yr is not None else set()) | (set(pl[pl.age == a].isbn13) if pl is not None else set())
         index, facets = write_age_index(a, r, books, extra or None)
         pp = PUB / "index" / f"{a}.json"
-        pp.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        text = json.dumps({k: v for k, v in index.items() if k != "_names"}, ensure_ascii=False, separators=(",", ":"))
+        for attempt in range(5):                   # Windows 에서 백신·색인기가 잠깐 파일을 잡으면 Errno 22 → 잠시 뒤 다시
+            try:
+                pp.write_text(text, encoding="utf-8")
+                break
+            except OSError:
+                if attempt == 4:
+                    raise
+                import time
+                time.sleep(2)
         print(f"  {a}세 색인 {index['n']:,}행 (후보 {index['n_eligible']:,}) {pp.stat().st_size / 1024 / 1024:.1f} MB, "
               f"facet kdc2 {len(facets['kdc2'])} / 출판사 {len(facets['pub'])}")
         return index, facets
@@ -442,45 +583,36 @@ def main():
         pop = dedupe_editions(r[r.observed].nsmallest(args.top * 3, "pop_rank"), books.wk, args.top)
         fit = dedupe_editions(r[r.fit_rank.notna()].nsmallest(args.top * 3, "fit_rank"), books.wk, args.top)
 
-        def rows(df):
+        def rows(df, more=None):
             out = []
             for _, x in df.iterrows():
                 c = book_card(books.loc[x.isbn13]); c["loan_count"] = int(x.loan_count); c["lift"] = float(x.lift)
                 c["cent"] = float(x.get("cent", 0.0)); c["spec"] = float(x.get("spec", 0.0))
-                c["fit"] = float(x.fit_score); c["observed"] = bool(x.observed); out.append(c); used.add(x.isbn13)
+                c["fit"] = float(x.fit_score); c["observed"] = bool(x.observed)
+                if more is not None:
+                    c["more"] = more[x.isbn13]
+                    c["an"] = names["ak"].get(books.at[x.isbn13, "ak"], "")
+                    c["sn"] = names["sk"].get(books.at[x.isbn13, "sk"], "")
+                out.append(c)
             return out
-        fit_rows, pop_rows = rows(fit), rows(pop)          # used(상세 페이지 대상)은 300권 기준으로 유지
+        used.update(pop.isbn13); used.update(fit.isbn13)          # 상세 대상 집계(n_books_site)는 300권 기준으로 유지
+        teaser, more = teaser_one_per(r[r.fit_rank.notna()].sort_values("fit_rank"), books, TEASER_N)
         index, facets = write_index(a, r)
-        payload = {"age": a, "popular": pop_rows[:TEASER_N], "fit": fit_rows[:TEASER_N], "facets": facets,
+        names = index["_names"]
+        payload = {"age": a, "fit": rows(teaser, more), "facets": facets,
                    "n_eligible": index["n_eligible"], "n_index": index["n"]}
         (SITE_DATA / "ages" / f"{a}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    old_books = SITE_DATA / "books.json"            # 개월 수 페이지(2026-12-16 삭제)만 쓰던 풀
+    if old_books.exists():
+        old_books.unlink()
 
-    detail = {i: book_card(books.loc[i]) for i in sorted(used)}
-    (SITE_DATA / "books.json").write_text(json.dumps(detail, ensure_ascii=False), encoding="utf-8")
-
-    # 검색 색인(전체 도서, 압축 행): [isbn, 제목, 저자, 출판사, 연도, 밴드, peak, 총대출, 상세페이지, 그림책, kdc2, 형태idx, 성격비트, 비중13자, 주제비트, 키워드문자열, 표지]
-    idx = []
-    top_books = books.sort_values("total_loans", ascending=False)
-    if SEARCH_MAX:
-        top_books = top_books.head(SEARCH_MAX)
-    for b in top_books.itertuples():
-        row = books.loc[b.isbn13]
-        form = str(row.get("form", "") or "")
-        idx.append([b.isbn13, (b.bookname or "").strip(), (b.authors or "")[:30], (b.publisher or "")[:15],
-                    str(b.publication_year or ""), b.band, int(b.peak_age), int(b.total_loans),
-                    1 if b.isbn13 in used else 0, 1 if bool(b.is_picture) else 0,
-                    str(row.get("kdc2", "") or ""), FORMS.index(form) if form in FORMS else 4, flag_bits(row), prof_q(row),
-                    int(row.get("topic_bits", 0) or 0), " ".join(w for w, _ in (json.loads(row["kw"]) if row.get("kw", "") else [])),
-                    cover_short(b.bookImageURL)])
-    PUB.mkdir(parents=True, exist_ok=True)
-    (PUB / "search_index.json").write_text(json.dumps(idx, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    n_search = write_search(books)
     write_shards(books, PUB / "books")
-    (SITE_DATA / "search_meta.json").write_text(json.dumps({"n": len(idx)}), encoding="utf-8")
-    print(f"search index: {len(idx):,} books, {(PUB / 'search_index.json').stat().st_size / 1024 / 1024:.1f} MB → site/public/data/")
+    (SITE_DATA / "search_meta.json").write_text(json.dumps({"n": n_search}), encoding="utf-8")
 
     meta = {"generated": dt.date.today().isoformat(), "build": dt.datetime.now().strftime("%Y%m%d%H%M%S"), "sample": args.sample, "ages": show,
             "labels": {str(a): AGE_LABELS.get(a, f"{a}세") for a in show},
-            "profile_ages": ALL_AGES, "n_books_total": int(len(books)), "n_books_site": len(used), "site_min_total": SITE_MIN_TOTAL,
+            "profile_ages": ALL_AGES, "bar_ages": [a for a in BAR_AGES if a in ALL_AGES], "n_books_total": int(len(books)), "n_books_site": len(used), "site_min_total": SITE_MIN_TOTAL,
             "cent_min": CENT_MIN, "min_loans": MIN_LOANS_AT_AGE, "gamma": GAMMA, "w_cent": W_CENT, "w_pop": W_POP,
             "kdc2_names": KDC2_NAME, "kdc1_names": KDC1_NAME, "flag_tags": FLAG_TAGS, "topics": TOPIC_NAMES,
             "n_keywords": int((books["kw"] != "").sum()),
