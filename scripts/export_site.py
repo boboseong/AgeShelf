@@ -96,6 +96,12 @@ def cover_pack(url) -> list:
     return [-1, url]
 
 
+def cover_short(url) -> str:
+    """검색 색인용 표지: 첫 글자가 COVER_PREFIX 번호(0~3), 나머지가 그 뒤 경로. 다른 주소는 '9'+전체 주소, 없으면 ''."""
+    i, rest = cover_pack(url)
+    return "" if not rest else (f"{i}{rest}" if i >= 0 else f"9{rest}")
+
+
 def book_card(b: pd.Series) -> dict:
     return {
         "libs": HOLDINGS.get(b.isbn13, []),
@@ -452,7 +458,7 @@ def main():
     detail = {i: book_card(books.loc[i]) for i in sorted(used)}
     (SITE_DATA / "books.json").write_text(json.dumps(detail, ensure_ascii=False), encoding="utf-8")
 
-    # 검색 색인(전체 도서, 압축 행): [isbn, 제목, 저자, 출판사, 연도, 밴드, peak, 총대출, 상세페이지, 그림책, kdc2, 형태idx, 성격비트, 비중13자, 주제비트, 키워드문자열]
+    # 검색 색인(전체 도서, 압축 행): [isbn, 제목, 저자, 출판사, 연도, 밴드, peak, 총대출, 상세페이지, 그림책, kdc2, 형태idx, 성격비트, 비중13자, 주제비트, 키워드문자열, 표지]
     idx = []
     top_books = books.sort_values("total_loans", ascending=False)
     if SEARCH_MAX:
@@ -464,7 +470,8 @@ def main():
                     str(b.publication_year or ""), b.band, int(b.peak_age), int(b.total_loans),
                     1 if b.isbn13 in used else 0, 1 if bool(b.is_picture) else 0,
                     str(row.get("kdc2", "") or ""), FORMS.index(form) if form in FORMS else 4, flag_bits(row), prof_q(row),
-                    int(row.get("topic_bits", 0) or 0), " ".join(w for w, _ in (json.loads(row["kw"]) if row.get("kw", "") else []))])
+                    int(row.get("topic_bits", 0) or 0), " ".join(w for w, _ in (json.loads(row["kw"]) if row.get("kw", "") else [])),
+                    cover_short(b.bookImageURL)])
     PUB.mkdir(parents=True, exist_ok=True)
     (PUB / "search_index.json").write_text(json.dumps(idx, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     write_shards(books, PUB / "books")

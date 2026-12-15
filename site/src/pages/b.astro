@@ -38,9 +38,29 @@ const topics: string[] = (meta as any).topics ?? [];
       (b.flags || []).forEach((t) => out.push(`<a class="badge tag flag" href="${base}/age/${tagAge}?flag=${flagTags.indexOf(t)}">${esc(t)}</a>`));
       return out.join('');
     }
+    // 책소개 키워드: 데이터는 그대로 두고 표시할 때만 뻔한 잡음을 거른 뒤 가중치 상위 15개만 보여 준다
+    // 거르는 것: URL 조각(www·http·.com 등), 한 글자, "6장"·"2014년" 같은 숫자 조각, 저자·옮긴이·출판사 이름과 같은 말
+    const KW_SHOW = 15;
+    const KW_ROLES = new Set(['글', '그림', '글그림', '지음', '옮김', '엮음', '감수', '사진', '기획', '구성', '편', '저', '역', '著', '譯', '원작', '각색', '번역']);
+    function kwClean(b) {
+      const ns = (x) => String(x || '').replace(/[\s·.,;:()\[\]/]+/g, '').toLowerCase();
+      // 이름 낱말과 붙어 있는 두 낱말("구도 노리코" → 구도, 노리코, 구도노리코), 출판사 전체 이름
+      const names = new Set([ns(b.publisher), ns(b.pubn)]);
+      String(b.authors || '').split(';').forEach((part) => {
+        const tk = part.split(/[\s·,:()\[\]/]+/).map(ns).filter((t) => t && !KW_ROLES.has(t));
+        tk.forEach((t, i) => { names.add(t); if (i + 1 < tk.length) names.add(t + tk[i + 1]); });
+      });
+      return (Array.isArray(b.kw) ? b.kw : []).filter(([w]) => {
+        const t = String(w || '').trim(), k = ns(t);
+        if (k.length < 2) return false;
+        if (/www|https?|\.(com|net|kr|org)|html?$/i.test(t)) return false;
+        if (/^\d+\s*(장|년|권|쪽|부|회)?$/.test(t)) return false;
+        return !names.has(k);
+      }).slice(0, KW_SHOW);
+    }
     function kwBlock(b) {
-      const kw = Array.isArray(b.kw) ? b.kw : [];
-      const head = `<h3 style="font-size:14px;margin:16px 0 4px">책소개 키워드 <span class="sub" style="margin:0;font-weight:400">${kw.length ? kw.length + '개 · 정보나루 책소개·서평에서 추출, 가중치 순' : ''}</span></h3>`;
+      const kw = kwClean(b);
+      const head = `<h3 style="font-size:14px;margin:16px 0 4px">책소개 키워드 <span class="sub" style="margin:0;font-weight:400">${kw.length ? '정보나루 책소개·서평에서 추출, 가중치 순' : ''}</span></h3>`;
       if (!kw.length) return head + '<p class="sub" style="font-size:12px;margin:0">등록된 책소개가 없어 키워드가 없습니다(전집은 대부분 그렇습니다). 주제는 제목·분류 기호로 추정했습니다.</p>';
       const max = kw[0][1] || 1;
       return head + `<div class="kwcloud">${kw.map(([w, g]) => `<a class="${g >= max * 0.3 ? 'big' : ''}" href="${base}/search?q=${encodeURIComponent(w)}" style="color:inherit;text-decoration:none" title="가중치 ${g}">${esc(w)}</a>`).join('')}</div>`;
@@ -84,7 +104,7 @@ const topics: string[] = (meta as any).topics ?? [];
           <div class="badges" style="margin-top:6px">${tagChips(b)}</div>
           <h3 style="font-size:14px;margin:16px 0 4px">나이별 대출 비중</h3>
           <div class="bars" style="height:80px">${bars}</div><div class="axis">${axis}</div>
-          <div class="tbl"><table>${table}</table></div><p class="sub" style="font-size:11px;margin:4px 0 0">표는 옆으로 밀어 볼 수 있습니다. 나이마다 회원 수가 달라 그 차이를 보정한 비중입니다.</p>
+          <div class="tbl"><table>${table}</table></div><p class="sub" style="font-size:12px;margin:4px 0 0">표는 옆으로 밀어 볼 수 있습니다. 나이마다 회원 수가 달라 그 차이를 보정한 비중입니다.</p>
           <p class="sub" style="font-size:12px;margin-top:8px"><b>추천도</b>(100점) = 적합도 점수(${wCent} × 연령 적합도) + 인기 점수(${wPop}점 만점, 그 나이 대출 건수를 로그로 줄여 그 나이에서 가장 많이 빌린 책과 비교한 값)입니다. 나이마다 그 나이 최고 기록을 기준으로 환산해 나이끼리 비교할 수 있습니다. 적합도 ${Math.round(centMin * 100)}% 미만이거나 대출 ${minLoans}건 미만인 나이는 후보에서 빠집니다(–). <b>연령 적합도</b>는 이 책 독자 분포에서 그 나이가 중앙에 얼마나 가까운지(중앙 100%, 양 끝 0%)이고, <b>집중도</b>는 13개 나이에 고르게 퍼졌을 때 1입니다. <a href="${base}/about#terms" style="color:var(--accent2)">용어 풀이 ▸</a></p>
           ${kwBlock(b)}
           ${b.detail ? `<p style="font-size:13px"><a href="${esc(b.detail)}" target="_blank" rel="noopener" style="color:var(--accent2)">정보나루 도서 상세 →</a></p>` : ''}

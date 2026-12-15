@@ -4,7 +4,9 @@ import meta from '../data/meta.json';
 import searchMeta from '../data/search_meta.json';
 import { SITE_BASE } from '../config';
 // 색인은 /data/search_index.json (public, 전체 도서) 을 런타임에 받아온다.
-// 항목: [isbn13, 제목, 저자, 출판사, 출판년, 밴드, peak, 총대출, 상세페이지 유무, 그림책, kdc2, 형태idx, 성격비트, 비중13자, 주제비트, 키워드문자열]
+// 항목: [isbn13, 제목, 저자, 출판사, 출판년, 밴드, peak, 총대출, 상세페이지 유무, 그림책, kdc2, 형태idx, 성격비트, 비중13자, 주제비트, 키워드문자열, 표지]
+// 표지: 첫 글자가 COVER_PREFIX 번호(0~3, scripts/export_site.py 와 같은 순서), 9 는 전체 주소, 빈 문자열은 표지 없음
+const coverPrefix = ["https://image.aladin.co.kr/product/", "http://image.aladin.co.kr/product/", "https://bookthumb-phinf.pstatic.net/cover/", "http://bookthumb-phinf.pstatic.net/cover/"];
 const profAges: number[] = meta.profile_ages;
 const labels: Record<string, string> = (meta as any).labels ?? {};
 const kdc1Names: Record<string, string> = (meta as any).kdc1_names ?? {};
@@ -42,7 +44,7 @@ const nBooks: number = searchMeta.n;
   </details>
   <div id="out" class="grid"></div>
   <div style="text-align:center;margin:16px 0"><button class="chip" id="moreBtn" type="button" hidden>더 보기</button></div>
-  <script is:inline define:vars={{ profAges, labels, base, kdc1Names, kdc2Names, flagTags, forms, topics }}>
+  <script is:inline define:vars={{ profAges, labels, base, kdc1Names, kdc2Names, flagTags, forms, topics, coverPrefix }}>
     const $ = (s) => document.querySelector(s);
     const PAGE = 60;
     const norm = (s) => (s || '').toLowerCase().replace(/\s+/g, '');
@@ -68,9 +70,12 @@ const nBooks: number = searchMeta.n;
       const badges = window.AgeShelfBadges(b.band, b.fm, b.pic, tp, topics, { topic: state.topic, form: state.form }, false);
       const q = norm($('#q').value);
       const kwHit = q && !norm(b.title + b.authors + b.pub).includes(q) && b.kw ? b.kw.split(' ').filter((w) => norm(w).includes(q)).slice(0, 3) : [];
-      return `<a class="card" href="${href}" style="grid-template-columns:1fr">
-        <div><div class="title">${esc(b.title)}</div>
-        <div class="meta">${esc(b.authors)} · ${esc(b.pub)} · ${esc(b.year)} · 총 대출 ${b.total.toLocaleString()}건${kwHit.length ? ` · <span style="color:var(--accent2)">키워드 일치: ${esc(kwHit.join(', '))}</span>` : ''}</div>
+      // 나이 페이지 카드와 같은 틀: 표지 · 제목 · 저자·출판사 · 짧은 지표 · 배지 · 막대
+      return `<a class="card" href="${href}">
+        <div>${b.cv ? `<img class="cover" src="${esc(b.cv)}" alt="" loading="lazy">` : '<div class="cover"></div>'}</div>
+        <div class="cbody"><div class="title">${esc(b.title)}</div>
+        <div class="meta">${esc(b.authors)} · ${esc(b.pub)} · ${esc(b.year)}</div>
+        <div class="rank"><span>총 ${b.total.toLocaleString()}번 빌림</span>${kwHit.length ? ` · <i style="font-style:normal;color:var(--accent2)">키워드 일치: ${esc(kwHit.join(', '))}</i>` : ''}</div>
         ${badges}
         <div class="bars">${bars}</div><div class="axis">${axis}</div></div></a>`;
     }
@@ -120,7 +125,7 @@ const nBooks: number = searchMeta.n;
     fetch(`${base}/data/search_index.json?v=${window.__dataVersion || ''}`).then((r) => r.json()).then((index) => {
       rows = index.map((r) => ({ isbn: r[0], title: r[1], authors: r[2], pub: r[3], year: r[4], band: r[5], peak: r[6],
         total: r[7], hasPage: r[8], pic: r[9], k2: r[10] || '', fm: forms[r[11]] || '', flb: r[12] || 0, prof: r[13] || '',
-        tpb: r[14] || 0, kw: r[15] || '',
+        tpb: r[14] || 0, kw: r[15] || '', cv: r[16] ? (r[16][0] === '9' ? r[16].slice(1) : (coverPrefix[Number(r[16][0])] || '') + r[16].slice(1)) : '',
         key: norm(r[1] + ' ' + r[2] + ' ' + r[3] + ' ' + (r[15] || '')) }));
       $('#count').textContent = '';
       render();
