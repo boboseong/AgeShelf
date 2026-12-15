@@ -131,8 +131,10 @@ def book_card(b: pd.Series) -> dict:
     }
 
 
-def write_shards(books: pd.DataFrame, out_dir: Path, nshards: int = 1000) -> None:
-    """전체 도서 상세 데이터를 ISBN 끝 세 자리로 나눈 조각 JSON (public/data/books/NNN.json, 약 90KB)."""
+def write_shards(books: pd.DataFrame, out_dir: Path, nshards: int = 1000, elig: dict | None = None) -> None:
+    """전체 도서 상세 데이터를 ISBN 끝 세 자리로 나눈 조각 JSON (public/data/books/NNN.json, 약 90KB).
+    elig: ISBN → 비트(ALL_AGES 의 i번째 나이가 추천 후보(age_ranks.fit_rank 있음)면 1<<i). 상세 페이지는 추천도 칸을 이걸로 가린다
+    (조각의 cents 는 소수 둘째 자리 반올림이라 0.299 → 0.30 처럼 문턱을 넘어 보이는 나이가 생기므로 다시 판정하지 않는다)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     shards: dict[str, dict] = {f"{i:03d}": {} for i in range(nshards)}
     shards["xxx"] = {}                                # ISBN 끝 세 자리가 숫자가 아닌 예외 (예: '…(2)')
@@ -141,6 +143,8 @@ def write_shards(books: pd.DataFrame, out_dir: Path, nshards: int = 1000) -> Non
         card.pop("upper", None)                       # 조각 용량 절감
         card["prof"] = [round(v, 3) for v in card["prof"]]
         card["cents"] = [round(v, 2) for v in card["cents"]]
+        if elig is not None:
+            card["elig"] = int(elig.get(b.isbn13, 0))
         tail = str(b.isbn13)[-3:]
         shards[tail if tail.isdigit() else "xxx"][b.isbn13] = card
     total = 0
@@ -622,7 +626,10 @@ def main():
         old_books.unlink()
 
     n_search = write_search(books)
-    write_shards(books, PUB / "books")
+    ai = {a: i for i, a in enumerate(ALL_AGES)}
+    er = ranks[ranks.fit_rank.notna() & ranks.age.isin(ai)]
+    elig = (er.age.map(lambda a: 1 << ai[a])).groupby(er.isbn13).sum().astype(int).to_dict()
+    write_shards(books, PUB / "books", elig=elig)
     (SITE_DATA / "search_meta.json").write_text(json.dumps({"n": n_search}), encoding="utf-8")
 
     meta = {"generated": dt.date.today().isoformat(), "build": dt.datetime.now().strftime("%Y%m%d%H%M%S"), "sample": args.sample, "ages": show,

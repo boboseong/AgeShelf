@@ -74,21 +74,6 @@ const current = Astro.url.pathname;
     .yhist .yh.w4 { font-size:9px; line-height:1.65; }
     .yhist .yh.on { border-color:var(--fg); font-weight:600; }
     .yhist .yh.out { color:var(--muted); background:#f7f5f0; }
-    /* 상세 페이지: 표(13칸)가 그리드 열을 넓히지 못하게 min-width:0, 좁은 화면은 한 열로 */
-    .detail { grid-template-columns:120px minmax(0,1fr); max-width:760px; }
-    .detail > div { min-width:0; }
-    .detail h2 { font-size:20px; margin:0 0 4px; overflow-wrap:anywhere; }
-    .detail .meta { overflow-wrap:anywhere; }
-    .detail .act { font-size:12px; padding:4px 0; }
-    .detail .tbl { overflow-x:auto; -webkit-overflow-scrolling:touch; margin-top:12px; }
-    .detail table { font-size:12px; border-collapse:collapse; }
-    .detail table th { position:sticky; left:0; background:var(--card); }
-    @media (max-width:560px) {
-      .detail { grid-template-columns:1fr; }
-      .detail .cover { width:96px !important; height:132px !important; margin:0 auto; }
-      .detail .acts { width:96px; margin:6px auto 0; }
-      .detail .tbl { margin-left:-12px; margin-right:-12px; padding:0 12px; }
-    }
     .bars { display:flex; align-items:flex-end; gap:2px; height:28px; margin-top:8px; }
     .bars i { flex:1; background:#d8d3c8; border-radius:2px 2px 0 0; min-height:2px; }
     .bars i.on { background:var(--accent); }
@@ -111,9 +96,6 @@ const current = Astro.url.pathname;
     .card .rank { margin-top:3px; }
     .card .rank span, .card .rank b { white-space:nowrap; }   /* "1,359번 빌림"·"3세에 딱 맞음"이 줄 끝에서 쪼개지지 않게 */
     .card .newbook { color:#3d4a9a; }
-    .kwcloud { display:flex; flex-wrap:wrap; gap:4px 8px; font-size:12px; line-height:1.6; }
-    .kwcloud span { color:#4b5563; }
-    .kwcloud span.big { font-weight:600; color:var(--fg); }
     details.filters { border:1px solid var(--line); border-radius:8px; background:#fff; padding:6px 14px; margin:0 0 12px; }
     details.filters summary { cursor:pointer; font-weight:600; font-size:14px; padding:6px 0; }
     .fgroup { display:flex; gap:10px; padding:8px 0; border-top:1px dashed var(--line); align-items:flex-start; }
