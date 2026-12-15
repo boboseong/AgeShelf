@@ -24,9 +24,13 @@ const nIndex: number = data.n_index ?? 0;
 const years: number[] = (meta as any).years ?? [];   // 연도별 대출순이 있는 해 (최근 순)
 const yearMin: number = (meta as any).year_min_loans ?? 30;   // 연도별 대출순 수록 하한 (그 해 그 나이 대출)
 const perlib: { years: number[]; min_libs: number } | null = (meta as any).perlib ?? null;   // 도서관당 대출 (PLAN 11절)
+const kdc1Names: Record<string, string> = (meta as any).kdc1_names ?? {};
+// 분야: KDC 대분류(첫 자리)를 칩으로, 누르면 그 아래 소분류(kdc2)가 펼쳐진다. 대분류 순서는 이 나이 권수가 많은 순
 const groups: Record<string, any[]> = {};
-for (const row of facets.kdc2 as any[]) { const g = row[2] || '기타'; (groups[g] ??= []).push(row); }
+for (const row of facets.kdc2 as any[]) { const g = String(row[0])[0] ?? ''; (groups[g] ??= []).push(row); }
+const groupName = (g: string) => kdc1Names[g] ?? groups[g]?.[0]?.[2] ?? '기타';
 const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: number, r: any) => s + r[3], 0)) - (groups[x].reduce((s: number, r: any) => s + r[3], 0)));
+const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
 ---
 <Base title={`${label} 인기 도서`}>
   <h2>{label}</h2>
@@ -36,46 +40,48 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
     <a class="calc" href={`${base}/about#calc`}>순위 계산 방식 ▸</a>
   </p>
 
+  {holdRegions.length > 0 && <div id="libBar" class="libbar">
+    <span id="libOn" hidden>우리 도서관: <button type="button" class="linkbtn" id="libName" aria-expanded="false" title="다른 도서관 고르기"></button> <button type="button" class="xbtn" id="libClear" aria-label="도서관 해제" title="도서관 해제">✕</button></span>
+    <span id="libNone"><button type="button" class="linkbtn" id="libOpen" aria-expanded="false" title="고른 도서관이 가진 책만 보입니다">도서관 고르기</button> · <button type="button" class="linkbtn" id="libNear" title="가장 가까운 도서관을 고릅니다">내 주변</button></span>
+    <span id="libPick" hidden>
+      <select id="libRegion" aria-label="지역"><option value="">지역 선택</option>{holdRegions.map((r) => <option value={r}>{regionNames[r] ?? r}</option>)}</select>
+      <select id="libSelect" aria-label="도서관" disabled><option value="">도서관 선택</option></select>
+    </span>
+  </div>}
+
   <details class="filters" id="filters">
-    <summary>필터 <span id="filterSummary" class="sub" style="margin:0"></span></summary>
+    <summary>필터 <span id="filterCount" class="sub" style="margin:0"></span></summary>
     <div class="fgroup"><div class="flabel">적합도</div>
       <div class="fchips">
-        {[[80, '딱 맞음'], [50, '잘 맞음 이상'], [30, '가장자리 이상']].map(([t, name]) => <button class="chip" data-ce={String(t)} type="button">{name} {t}%+ <small></small></button>)}
-        <span class="sub" style="margin:0;font-size:11px">카드의 연령 적합도({label} 기준)가 이만큼 이상인 책만, 네 목록 모두에 적용됩니다. 숫자는 지금 목록에서 남는 권수입니다. 추천 도서·연령 적합도순은 원래 {centMinPct}% 이상만 싣습니다.</span>
+        {[[80, '딱 맞음'], [50, '잘 맞음 이상'], [30, '가장자리 이상']].map(([t, name]) => <button class="chip" data-ce={String(t)} type="button" title={`카드의 연령 적합도(${label} 기준)가 ${t}% 이상인 책만. 숫자는 지금 목록에서 남는 권수입니다.`}>{name} {t}%+ <small></small></button>)}
       </div>
     </div>
     <div class="fgroup"><div class="flabel">한 권씩</div>
       <div class="fchips">
-        <button class="chip" data-one="a" type="button">작가당 1권</button>
-        <button class="chip" data-one="s" type="button">시리즈당 1권</button>
-        <span class="sub" style="margin:0;font-size:11px">같은 작가·시리즈 책은 지금 순서에서 가장 앞선 한 권만 보여 줍니다. 같은 책의 다른 판은 늘 한 권만 보입니다.</span>
+        <button class="chip" data-one="a" type="button" title="같은 작가 책은 지금 순서에서 가장 앞선 한 권만 보여 줍니다">작가당 1권</button>
+        <button class="chip" data-one="s" type="button" title="같은 시리즈 책은 지금 순서에서 가장 앞선 한 권만 보여 줍니다">시리즈당 1권</button>
       </div>
     </div>
-    {holdRegions.length > 0 && <div class="fgroup"><div class="flabel">도서관</div>
-      <div class="fchips">
-        <select id="libRegion"><option value="">지역 선택</option>{holdRegions.map((r) => <option value={r}>{regionNames[r] ?? r}</option>)}</select>
-        <select id="libSelect" disabled><option value="">도서관 선택</option></select>
-        <button class="chip" id="libNear" type="button">내 주변</button>
-        <button class="chip" id="libClear" type="button" hidden>도서관 해제</button>
-        <span class="sub" style="margin:0;font-size:11px">소장 정보: {holdRegions.map((r) => `${regionNames[r] ?? r} ${Number((holdings.by_region ?? {})[r] ?? 0).toLocaleString()}권`).join(' · ')} (도서관 {Number(holdings.n_libs).toLocaleString()}곳)</span>
-      </div>
-    </div>}
     {(facets.topic ?? []).length > 0 && <div class="fgroup"><div class="flabel">주제</div>
-      <div class="fchips">{(facets.topic as any[]).map((r) => <button class="chip" data-f="topic" data-v={String(r[0])}>{r[1]} <small>{r[2]}</small></button>)}</div>
+      <div><div class="fchips topics" id="topicChips">{(facets.topic as any[]).map((r) => <button class="chip" type="button" data-f="topic" data-v={String(r[0])}>{r[1]}</button>)}</div>
+      <button type="button" class="linkbtn" id="topicMore" aria-expanded="false" hidden>더 보기</button></div>
     </div>}
     <div class="fgroup"><div class="flabel">분야</div>
-      <div class="fchips">{groupOrder.map((g) => <span class="fsub"><b>{g}</b>{groups[g].map((r: any) => <button class="chip" data-f="kdc2" data-v={r[0]} title={`${r[3]}권`}>{r[1]} <small>{r[3]}</small></button>)}</span>)}</div>
+      <div>
+        <div class="fchips">{groupOrder.map((g) => <button class="chip" type="button" data-kg={g} aria-expanded="false">{groupName(g)}</button>)}</div>
+        {groupOrder.map((g) => <div class="fchips fsubs" data-kg-sub={g} hidden><b>{groupName(g)}</b>{groups[g].map((r: any) => <button class="chip" type="button" data-f="kdc2" data-v={r[0]}>{r[1]}</button>)}</div>)}
+      </div>
     </div>
     <div class="fgroup"><div class="flabel">형태</div>
-      <div class="fchips">{(facets.form as any[]).map((r) => <button class="chip" data-f="form" data-v={r[0]}>{r[0]} <small>{r[1]}</small></button>)}</div>
+      <div class="fchips">{forms.map((r) => <button class="chip" type="button" data-f="form" data-v={r[0]}>{r[0]}</button>)}</div>
     </div>
     <div class="fgroup"><div class="flabel">성격</div>
-      <div class="fchips">{(facets.flag as any[]).map((r) => <button class="chip" data-f="flag" data-v={String(r[0])}>{r[1]} <small>{r[2]}</small></button>)}</div>
+      <div class="fchips">{(facets.flag as any[]).map((r) => <button class="chip" type="button" data-f="flag" data-v={String(r[0])}>{r[1]}</button>)}</div>
     </div>
     <div class="fgroup"><div class="flabel">출판사</div>
       <div class="fchips">
         <select id="pubSelect"><option value="">전체</option>{(facets.pub as any[]).map((r) => <option value={r[0]}>{r[0]} ({r[1]})</option>)}</select>
-        <button class="chip" id="clearFilters">필터 지우기</button>
+        <button class="chip" type="button" id="clearFilters" title="도서관 선택은 그대로 둡니다">필터 지우기</button>
       </div>
     </div>
   </details>
@@ -95,28 +101,30 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
   {perlib && <div id="plBar" class="fchips" style="margin:0 0 10px" hidden>
     <span class="sub" style="margin:0;font-size:12px">묶음</span>
     <button class="chip on" data-g="book" type="button">낱권</button>
-    <button class="chip" data-g="set" type="button">전집</button>
-    <span class="sub" style="margin:0;font-size:11px">전집은 한 질에서 가장 앞선 한 권만 보여 줍니다.</span>
+    <button class="chip" data-g="set" type="button" title="전집은 한 질에서 가장 앞선 한 권만 보여 줍니다">전집</button>
   </div>}
-  <p class="sub" id="listInfo" style="margin:0 0 10px"></p>
   <div id="grpBar" class="fchips" style="margin:0 0 10px" hidden></div>
-  <!-- 첫 화면: 서버에서 그린 추천도 상위 60권(스크립트가 바로 섞음). 색인이 로드되면 아래 목록으로 바뀐다 -->
-  <section id="teaser" class="grid">{data.fit.map((b: any, i: number) => <BookCard b={b} rank={i + 1} age={age} mode="fit" />)}</section>
+  <p class="sub" id="listInfo" style="margin:0 0 10px"></p>
+  <!-- 첫 화면: 서버에서 그린 추천도 상위 60권. 색인이 로드되면 같은 순서의 아래 목록으로 바뀐다 -->
+  <section id="teaser" class="grid">{data.fit.map((b: any, i: number) => <BookCard b={b} rank={i + 1} age={age} />)}</section>
   <section id="list" class="grid"></section>
   <div id="more" style="text-align:center;margin:16px 0">
     <button class="chip" id="moreBtn" type="button" hidden>더 보기</button>
     <span id="moreInfo" class="sub" style="margin:0"></span>
   </div>
 
-  <script is:inline define:vars={{ age, label, profAges, base, kdc2Names, flagTags, topics, regionNames, nEligible, nIndex, years, yearMin, perlib, teaserN: (meta as any).teaser_n ?? 60 }}>
+  <script is:inline define:vars={{ age, label, profAges, base, kdc1Names, kdc2Names, flagTags, topics, regionNames, nEligible, nIndex, years, yearMin, perlib }}>
     const $ = (s) => document.querySelector(s);
+    const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const PAGE = 100;
     // 연령 적합도 필터의 하한(%). 판정은 카드에 보이는 값(Math.floor(ce × 100))과 같게 해서 칩·카드 표시가 어긋나지 않게 한다
     const CE_STEPS = [...document.querySelectorAll('.chip[data-ce]')].map((c) => Number(c.dataset.ce));
     const ceOK = (b, t) => !t || Math.floor((b.ce ?? 0) * 100) >= t;
     let ceCounts = null;   // 하한 → 지금 탭·다른 필터에서 그 하한을 고르면 남는 권수 (칩 옆 숫자)
-    const state = { kdc2: new Set(), form: new Set(), flag: new Set(), topic: new Set(), pub: '', lib: null, tab: 'fit', noisy: false,
+    // kg: 분야 대분류(KDC 첫 자리), kdc2: 소분류. 같은 대분류에서 소분류를 고르면 그 소분류만, 아니면 대분류 전체
+    const state = { kg: new Set(), kdc2: new Set(), form: new Set(), flag: new Set(), topic: new Set(), pub: '', lib: null, tab: 'fit', noisy: false,
       one: new Set(), au: '', ser: '', y: 0, g: 'book', ce: 0 };   // ce: 연령 적합도 하한(%, 0 = 없음), one: 'a' 작가당 1권 · 's' 시리즈당 1권, au·ser: 이 작가·시리즈 책만, y: 많이 빌린 책의 연도(0 = 전체 기간), g: 도서관당 대출의 묶음(book 낱권 · set 전집)
+    const SETS = ['kg', 'kdc2', 'form', 'flag', 'topic'];
     let more = new Map();  // 대표 카드 isbn → { a, s } 숨긴 같은 작가·시리즈 책 수
     let index = null, loading = null, libSet = null, libSetCode = null;
     const yearData = new Map();   // 연도 → Promise<{ hy: 순위 이력 연도들, m: Map(isbn → [그 해 대출, 대출순 위치, 연도별 순위 배열|null]) }>
@@ -125,7 +133,7 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
     let current = [];      // 현재 조건의 전체 결과 (시리즈 캡 적용, 순서대로)
     let shown = 0;
     const params = new URLSearchParams(location.search);
-    for (const f of ['kdc2', 'form', 'flag', 'topic']) (params.get(f) || '').split(',').filter(Boolean).forEach((v) => state[f].add(v));
+    for (const f of SETS) (params.get(f) || '').split(',').filter(Boolean).forEach((v) => state[f].add(v));
     state.pub = params.get('pub') || '';
     (params.get('one') || '').split(',').filter((v) => v === 'a' || v === 's').forEach((v) => state.one.add(v));
     state.au = params.get('au') || ''; state.ser = params.get('ser') || '';
@@ -135,35 +143,63 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
     if (state.tab === 'popular' && years.includes(Number(params.get('y')))) state.y = Number(params.get('y'));
     state.lib = window.AgeShelfLib?.get() || null;
 
-    // 추천 도서 섞기: 추천도 순위 r 을 로그 척도에서 흔든다. 키 = ln(r + K) + σ·z, z ~ N(0,1) 은 책마다 페이지를 열 때 한 번 뽑아 고정
-    // (탭·필터를 오가도 같은 순서, 새로 열면 새 순서). 점수에 노이즈를 더하면 3세처럼 점수가 촘촘한 나이만 과하게 섞여 순위 기준으로 한다.
-    // K=4, σ=0.4 (실데이터 시뮬레이션): 1위 유지 약 45%, 상위 10권 중 7~8권 유지, 상위 10에 새로 드는 책은 대개 30위 이내.
-    const MIX_K = 4, MIX_SIGMA = 0.4;
-    const mixZ = new Map();
-    function zOf(isbn) {
-      let z = mixZ.get(isbn);
-      if (z === undefined) { z = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()); mixZ.set(isbn, z); }
-      return z;
+    // 걸린 조건(도서관 제외) 목록: [키, 값, 이름]. 목록 위 해제 칩과 필터 개수에 쓴다
+    function conditions() {
+      const out = [];
+      if (state.ce) out.push(['ce', '', `적합도 ${state.ce}%+`]);
+      state.kg.forEach((v) => out.push(['kg', v, kdc1Names[v] || v]));
+      state.kdc2.forEach((v) => out.push(['kdc2', v, kdc2Names[v] || v]));
+      state.topic.forEach((v) => out.push(['topic', v, topics[Number(v)] || v]));
+      state.form.forEach((v) => out.push(['form', v, v]));
+      state.flag.forEach((v) => out.push(['flag', v, flagTags[Number(v)] || v]));
+      if (state.pub) out.push(['pub', '', state.pub]);
+      if (state.one.has('a')) out.push(['one', 'a', '작가당 1권']);
+      if (state.one.has('s')) out.push(['one', 's', '시리즈당 1권']);
+      if (state.au) out.push(['au', '', `작가: ${state.au}`]);
+      if (state.ser) out.push(['ser', '', `시리즈: ${state.ser}`]);
+      return out;
     }
-    // rows 는 추천도순. head>0 이면 앞 head 권(첫 화면 카드)은 그 안에서만 섞어, 색인이 로드돼 목록이 바뀌어도 첫 화면 순서가 그대로 남는다
-    function mix(rows, head) {
-      return rows.map((b, r) => ({ b, g: head && r >= head ? 1 : 0, k: Math.log(r + 1 + MIX_K) + MIX_SIGMA * zOf(b.i) }))
-        .sort((x, y) => x.g - y.g || x.k - y.k).map((x) => x.b);
+    function removeCondition(k, v) {
+      if (k === 'ce') state.ce = 0;
+      else if (k === 'pub' || k === 'au' || k === 'ser') state[k] = '';
+      else if (k === 'kg') { state.kg.delete(v); [...state.kdc2].filter((c) => c[0] === v).forEach((c) => state.kdc2.delete(c)); }
+      else state[k]?.delete(v);
     }
-    function mixTeaser() {
-      const box = $('#teaser');
-      mix([...box.children].map((el) => ({ i: el.dataset.isbn, el })), 0).forEach((x, n) => {
-        const rk = x.el.querySelector('.rk'); if (rk) rk.textContent = `#${n + 1}`;
-        box.appendChild(x.el);
-      });
+    function clearConditions() {   // 도서관 선택은 따로 해제한다
+      SETS.forEach((f) => state[f].clear()); state.pub = ''; state.one.clear(); state.au = ''; state.ser = ''; state.ce = 0;
     }
-    mixTeaser();
-
-    function filtersActive() { return state.kdc2.size || state.form.size || state.flag.size || state.topic.size || state.pub || state.lib || state.one.size || state.au || state.ser || state.ce; }
+    function filtersActive() { return conditions().length > 0 || !!state.lib; }
+    function kdcOK(k2) {
+      if (!state.kg.size && !state.kdc2.size) return true;
+      if (state.kdc2.has(k2)) return true;
+      const g = (k2 || '')[0];
+      return state.kg.has(g) && ![...state.kdc2].some((c) => c[0] === g);
+    }
+    // 모바일에서 주제 칩은 두 줄까지만 보이고 "더 보기"로 펼친다
+    function fitTopics() {
+      const box = $('#topicChips'), btn = $('#topicMore'); if (!box || !btn) return;
+      const open = box.classList.contains('open');
+      btn.hidden = !open && box.scrollHeight <= box.clientHeight + 2;
+      btn.textContent = open ? '접기' : '더 보기'; btn.setAttribute('aria-expanded', String(open));
+    }
+    function syncLibBar() {
+      const on = $('#libOn'); if (!on) return;
+      on.hidden = !state.lib; $('#libNone').hidden = !!state.lib;
+      $('#libName').textContent = state.lib ? state.lib.name : '';
+    }
     function syncUI() {
       document.querySelectorAll('.chip[data-f]').forEach((c) => c.classList.toggle('on', state[c.dataset.f].has(c.dataset.v)));
       document.querySelectorAll('.chip[data-one]').forEach((c) => c.classList.toggle('on', state.one.has(c.dataset.one)));
-      document.querySelectorAll('.chip[data-ce]').forEach((c) => c.classList.toggle('on', Number(c.dataset.ce) === state.ce));
+      document.querySelectorAll('.chip[data-ce]').forEach((c) => {
+        c.classList.toggle('on', Number(c.dataset.ce) === state.ce);
+        // 추천 도서·연령 적합도순은 원래 적합도 30% 이상만 실어 "30%+" 는 아무것도 거르지 않는다
+        c.hidden = Number(c.dataset.ce) === 30 && (state.tab === 'fit' || state.tab === 'cent') && state.ce !== 30;
+      });
+      document.querySelectorAll('.chip[data-kg]').forEach((c) => {
+        const g = c.dataset.kg, open = state.kg.has(g) || [...state.kdc2].some((k) => k[0] === g);
+        c.classList.toggle('on', open); c.setAttribute('aria-expanded', String(open));
+        const sub = document.querySelector(`[data-kg-sub="${g}"]`); if (sub) sub.hidden = !open;
+      });
       const sel = $('#pubSelect'); if (sel) sel.value = state.pub;
       document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === state.tab));
       $('#noisyWrap').style.display = state.tab === 'popular' ? '' : 'none';
@@ -171,21 +207,14 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
       if (yb) { yb.hidden = state.tab !== 'popular'; yb.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.y || 0) === state.y)); }
       const pb = $('#plBar');
       if (pb) { pb.hidden = state.tab !== 'perlib'; pb.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.g === state.g)); }
-      const parts = [];
-      if (state.ce) parts.push(`연령 적합도 ${state.ce}%+`);
-      if (state.lib) parts.push(`${state.lib.name} 소장`);
-      state.kdc2.forEach((v) => parts.push(kdc2Names[v] || v)); state.form.forEach((v) => parts.push(v));
-      state.flag.forEach((v) => parts.push(flagTags[Number(v)] || v)); state.topic.forEach((v) => parts.push(topics[Number(v)] || v)); if (state.pub) parts.push(state.pub);
-      if (state.one.has('a')) parts.push('작가당 1권'); if (state.one.has('s')) parts.push('시리즈당 1권');
-      if (state.au) parts.push(`작가: ${state.au}`); if (state.ser) parts.push(`시리즈: ${state.ser}`);
-      const bar = $('#grpBar'), esc = (v) => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-      bar.innerHTML = (state.au ? `<button class="chip on" type="button" data-clear="au" aria-label="작가 ${esc(state.au)} 보기 해제">작가: ${esc(state.au)} ✕</button>` : '')
-        + (state.ser ? `<button class="chip on" type="button" data-clear="ser" aria-label="시리즈 ${esc(state.ser)} 보기 해제">시리즈: ${esc(state.ser)} ✕</button>` : '');
-      bar.hidden = !(state.au || state.ser);
-      $('#filterSummary').textContent = parts.length ? '· ' + parts.join(', ') : '';
-      const clr = $('#libClear'); if (clr) clr.hidden = !state.lib;
+      const conds = conditions(), bar = $('#grpBar');
+      bar.innerHTML = conds.map(([k, v, name]) => `<button class="chip on" type="button" data-rm="${k}" data-v="${esc(v)}" aria-label="${esc(name)} 조건 해제">${esc(name)} ✕</button>`).join('')
+        + (conds.length > 1 ? '<button class="linkbtn" type="button" data-rm="*">모두 지우기</button>' : '');
+      bar.hidden = !conds.length;
+      $('#filterCount').textContent = conds.length ? `${conds.length}개 적용` : '';
+      syncLibBar();
       const p = new URLSearchParams();
-      for (const f of ['kdc2', 'form', 'flag', 'topic']) if (state[f].size) p.set(f, [...state[f]].join(','));
+      for (const f of ['kdc2', 'form', 'flag', 'topic', 'kg']) if (state[f].size) p.set(f, [...state[f]].join(','));
       if (state.pub) p.set('pub', state.pub); if (state.ce) p.set('ce', String(state.ce)); if (state.tab !== 'fit') p.set('tab', state.tab);
       if (state.tab === 'popular' && state.y) p.set('y', String(state.y));
       if (state.tab === 'perlib' && state.g !== 'book') p.set('g', state.g);
@@ -235,7 +264,7 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
       const ls = libSet;
       let rows = index.cards.filter((b) =>
         (!ls || ls.has(b.i)) &&
-        (!state.kdc2.size || state.kdc2.has(b.k2)) && (!state.form.size || state.form.has(b.fm)) &&
+        kdcOK(b.k2) && (!state.form.size || state.form.has(b.fm)) &&
         (!state.flag.size || [...state.flag].every((f) => ((b.flb || 0) >> Number(f)) & 1)) &&
         (!state.topic.size || [...state.topic].every((f) => ((b.tpb || 0) >> Number(f)) & 1)) && (!state.pub || b.pn === state.pub) &&
         (!state.au || b.an === state.au) && (!state.ser || b.sn === state.ser));
@@ -255,11 +284,11 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
       }
       else {
         rows = rows.filter((b) => b.elig);
-        // 연령 적합도순: 카드에 보이는 적합도 %(내림) 기준, 같으면 추천도순
+        // 연령 적합도순: 카드에 보이는 적합도 %(내림) 기준, 같으면 추천도순. 추천 도서는 추천도순 그대로(첫 화면 서버 카드와 같은 순서)
         if (state.tab === 'cent') rows.sort((x, y) => Math.floor(y.ce * 100) - Math.floor(x.ce * 100) || y.fit - x.fit);
         else rows.sort((x, y) => y.fit - x.fit);
       }
-      // 같은 책 다른 판은 늘 한 권, 작가·시리즈는 켰을 때 정렬 순서상 맨 앞 한 권 (섞기 전에 골라야 대표가 그 묶음의 추천도 1등이 된다).
+      // 같은 책 다른 판은 늘 한 권, 작가·시리즈는 켰을 때 정렬 순서상 맨 앞 한 권.
       // 특정 작가만 보는 중이면 작가당 1권은 의미가 없고, 특정 시리즈만 보는 중이면 둘 다 끈다(그 시리즈 전체를 보려고 누른 것)
       const byA = state.one.has('a') && !state.au && !state.ser, byS = state.one.has('s') && !state.ser;
       // 연령 적합도 하한: 탭마다 목록을 정한 뒤에 걸고(네 목록 공통), 칩 숫자는 하한마다 같은 과정을 거친 권수
@@ -267,23 +296,39 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
       if (state.ce) rows = rows.filter((b) => ceOK(b, state.ce));
       const one = window.AgeShelfOnePer(rows, byA, byS);
       more = one.more;
-      return state.tab === 'fit' ? mix(one.rows, filtersActive() ? 0 : teaserN) : one.rows;
+      return one.rows;
     }
     function renderMore() {
       const chunk = current.slice(shown, shown + PAGE);
-      $('#list').insertAdjacentHTML('beforeend', chunk.map((b, k) => window.AgeShelfCard(b, { rank: shown + k + 1, age, ageLabel: label, profAges, base, kdcNames: kdc2Names, flagTags, topics, sortBy: state.tab, more: more.get(b.i), year: state.tab === 'popular' ? state.y : 0, histYears: yearMap ? yearMap.hy : [], plYears: plData ? plData.years : [] })).join(''));
+      const active = { topic: state.topic, form: state.form };
+      $('#list').insertAdjacentHTML('beforeend', chunk.map((b, k) => window.AgeShelfCard(b, { rank: shown + k + 1, age, ageLabel: label, profAges, base, topics, sortBy: state.tab, more: more.get(b.i), year: state.tab === 'popular' ? state.y : 0, histYears: yearMap ? yearMap.hy : [], plYears: plData ? plData.years : [], active })).join(''));
       shown += chunk.length;
       const left = current.length - shown;
       $('#moreBtn').hidden = left <= 0;
       $('#moreBtn').textContent = left > 0 ? `더 보기 (${Math.min(PAGE, left)}권 더 · 남은 ${left.toLocaleString()}권)` : '';
       $('#moreInfo').textContent = left <= 0 ? (current.length ? '목록 끝' : '') : '';
     }
+    // 목록 위 한 줄: 기본 상태는 비우고, 조건을 걸면 결과 권수만. 연도별·도서관당 대출은 목록의 정의(기간·하한)를 짧게
+    function infoLine(year) {
+      const n = `${current.length.toLocaleString()}권`, how = `<a class="calc" href="${base}/about#lists">읽는 법</a>`;
+      if (!current.length) {
+        const conds = conditions().length;
+        return '조건에 맞는 책이 없습니다. '
+          + (conds ? `위 조건의 ✕를 눌러 하나씩 풀거나 <button class="linkbtn" type="button" data-rm="*">조건 모두 지우기</button>` : '')
+          + (state.lib ? `${conds ? ' · ' : ''}<button class="linkbtn" type="button" data-act="libclear">${esc(state.lib.name)} 선택 해제</button>` : '');
+      }
+      const cnt = filtersActive() ? ` · ${n}` : '';
+      if (state.tab === 'perlib' && plData) {
+        const ys = plData.years;
+        return `${ys[0]}~${ys[ys.length - 1]}년 · 소장 ${plData.min[state.g] ?? perlib.min_libs}곳 이상${cnt} · ${how}`;
+      }
+      if (year) return `${year}년 · ${yearMin}건 이상${cnt} · ${how}`;
+      return filtersActive() ? n : '';
+    }
     async function render() {
       syncUI();
-      const filtered = !!filtersActive();
-      if (!index && !filtered && state.tab === 'fit') {          // 색인 없이도 첫 화면은 서버 카드로
-        $('#teaser').hidden = false; $('#list').innerHTML = '';
-        $('#listInfo').textContent = `후보 ${nEligible.toLocaleString()}권 중 추천도 상위 ${teaserN}권 · 전체 목록 불러오는 중…`;
+      if (!index && !filtersActive() && state.tab === 'fit') {          // 색인 없이도 첫 화면은 서버 카드로
+        $('#teaser').hidden = false; $('#list').innerHTML = ''; $('#listInfo').textContent = '';
         return;
       }
       $('#listInfo').textContent = '불러오는 중…';
@@ -296,24 +341,10 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
       current = compute(); shown = 0;
       document.querySelectorAll('.chip[data-ce] small').forEach((el) => { el.textContent = ceCounts ? ceCounts.get(Number(el.parentElement.dataset.ce)).toLocaleString() : ''; });
       $('#teaser').hidden = true; $('#list').innerHTML = '';
-      const order = state.tab === 'popular' ? `${label} 대출 건수순`
-        : state.tab === 'cent' ? '연령 적합도순(같으면 추천도순)' : '추천도(적합도 + 인기, 100점) 중심 · 볼 때마다 순서가 조금씩 바뀝니다';
-      const libNote = (state.ce ? ` · 연령 적합도 ${state.ce}% 이상만` : '') + (state.lib ? ` · ${state.lib.name} 소장 도서만` : '');
-      const oneNote = state.one.size ? ` · ${[state.one.has('a') && '작가', state.one.has('s') && '시리즈'].filter(Boolean).join('·')}당 1권` : '';
-      const pl = state.tab === 'perlib' ? plData : null;
-      $('#listInfo').textContent = pl
-        ? `${pl.years[0]}~${pl.years[pl.years.length - 1]}년 · 소장 도서관 ${pl.min[state.g] ?? perlib.min_libs}곳 이상인 ${state.g === 'set' ? '전집' : '낱권'} ${current.length.toLocaleString()}권`
-          + ` · 소장한 도서관 100곳당 ${label}가 1년에 빌린 횟수순${state.g === 'set' ? ' · 한 질당 한 권' : ''}${libNote}${oneNote}`
-        : year
-        ? `${year}년에 ${label}가 ${yearMin}건 이상 빌린 책 ${current.length.toLocaleString()}권 · 그 해 대출 건수순`
-          + (yearMap && yearMap.hy.includes(year - 1) ? ` · ▲▼는 ${year - 1}년 대비 순위 변동` : '')
-          + ` · 카드의 연도별 순위에서 –는 그 해 순위 밖${libNote}${oneNote}`
-        : state.tab === 'popular'   // 많이 빌린 책은 추천 후보와 모집단이 달라 '후보 N권 중'으로 적지 않는다
-        ? `${current.length.toLocaleString()}권 · ${order}${libNote}${oneNote}`
-        : `후보 ${nEligible.toLocaleString()}권${current.length !== nEligible ? ` 중 ${current.length.toLocaleString()}권` : ''} · ${order}${libNote}${oneNote}`;
+      $('#listInfo').innerHTML = infoLine(year);
       renderMore();
     }
-    // 도서관 피커
+    // 도서관: 탭 위 한 줄. 고르면 localStorage 에 남아 다른 페이지에도 이어진다
     async function fillLibs(region, preselect) {
       const sel = $('#libSelect'); if (!sel) return;
       sel.disabled = true; sel.innerHTML = '<option value="">불러오는 중…</option>';
@@ -321,17 +352,28 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
       try { dir = await window.AgeShelfLib.directory(base); }
       catch (e) { sel.innerHTML = '<option value="">도서관 목록을 불러오지 못했습니다 (새로고침)</option>'; console.error(e); return; }
       const libs = dir.libs.filter((l) => l.region === region && l.n > 0).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-      sel.innerHTML = '<option value="">도서관 선택</option>' + libs.map((l) => `<option value="${l.code}">${l.name} (${l.n})</option>`).join('');
+      sel.innerHTML = '<option value="">도서관 선택</option>' + libs.map((l) => `<option value="${l.code}">${esc(l.name)} (${l.n})</option>`).join('');
       sel.disabled = false; if (preselect) sel.value = preselect;
     }
-    function selectLib(code, name, region) {
-      state.lib = code ? { code, name, region } : null; window.AgeShelfLib.set(state.lib); render();
+    function showPicker(open) {
+      const pk = $('#libPick'); if (!pk) return;
+      pk.hidden = !open;
+      $('#libOpen')?.setAttribute('aria-expanded', String(open)); $('#libName')?.setAttribute('aria-expanded', String(open));
+      if (open && !$('#libRegion').value && state.lib) { $('#libRegion').value = state.lib.region || ''; fillLibs(state.lib.region, state.lib.code); }
     }
+    function selectLib(code, name, region) {
+      state.lib = code ? { code, name, region } : null; window.AgeShelfLib.set(state.lib);
+      if (code) showPicker(false); else { const s = $('#libSelect'); if (s) s.value = ''; }
+      render();
+    }
+    $('#libOpen')?.addEventListener('click', () => showPicker($('#libPick').hidden));
+    $('#libName')?.addEventListener('click', () => showPicker($('#libPick').hidden));
     $('#libRegion')?.addEventListener('change', (e) => { fillLibs(e.target.value); });
     $('#libSelect')?.addEventListener('change', (e) => {
-      const o = e.target.selectedOptions[0]; selectLib(e.target.value, o ? o.textContent.replace(/ \(\d+\)$/, '') : '', $('#libRegion').value);
+      if (!e.target.value) return;
+      const o = e.target.selectedOptions[0]; selectLib(e.target.value, o ? o.textContent.replace(/ (· [\d.]+km )?\(\d+\)$/, '') : '', $('#libRegion').value);
     });
-    $('#libClear')?.addEventListener('click', () => { selectLib(null); const s = $('#libSelect'); if (s) s.value = ''; });
+    $('#libClear')?.addEventListener('click', () => selectLib(null));
     $('#libNear')?.addEventListener('click', () => {
       if (!navigator.geolocation) { alert('이 브라우저는 위치를 지원하지 않습니다.'); return; }
       navigator.geolocation.getCurrentPosition(async (pos) => {
@@ -340,15 +382,20 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
         const near = dir.libs.filter((l) => l.n > 0 && l.lat && l.lon).map((l) => ({ ...l, d: window.AgeShelfLib.dist(la, lo, l.lat, l.lon) })).sort((a, b) => a.d - b.d).slice(0, 15);
         if (!near.length) { alert('소장 정보가 있는 도서관이 없습니다.'); return; }
         const sel = $('#libSelect');
-        sel.innerHTML = '<option value="">가까운 도서관 선택</option>' + near.map((l) => `<option value="${l.code}">${l.name} · ${l.d.toFixed(1)}km (${l.n})</option>`).join('');
+        sel.innerHTML = '<option value="">가까운 도서관 선택</option>' + near.map((l) => `<option value="${l.code}">${esc(l.name)} · ${l.d.toFixed(1)}km (${l.n})</option>`).join('');
         sel.disabled = false; $('#libRegion').value = near[0].region;
         sel.value = near[0].code; selectLib(near[0].code, near[0].name, near[0].region);
       }, () => alert('위치를 가져오지 못했습니다.'));
     });
-    if (state.lib) { const r = $('#libRegion'); if (r) { r.value = state.lib.region || ''; fillLibs(state.lib.region, state.lib.code); } }
 
     document.querySelectorAll('.chip[data-f]').forEach((c) => c.addEventListener('click', () => {
       const s = state[c.dataset.f]; s.has(c.dataset.v) ? s.delete(c.dataset.v) : s.add(c.dataset.v); render();
+    }));
+    // 분야 대분류: 누르면 그 대분류로 거르고 소분류가 펼쳐진다. 켜진 대분류(또는 소분류만 고른 대분류)를 다시 누르면 그 대분류 조건을 모두 푼다
+    document.querySelectorAll('.chip[data-kg]').forEach((c) => c.addEventListener('click', () => {
+      const g = c.dataset.kg;
+      if (c.classList.contains('on')) removeCondition('kg', g); else state.kg.add(g);
+      render();
     }));
     $('#pubSelect')?.addEventListener('change', (e) => { state.pub = e.target.value; render(); });
     document.querySelectorAll('.chip[data-ce]').forEach((c) => c.addEventListener('click', () => {
@@ -357,38 +404,54 @@ const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: numb
     document.querySelectorAll('.chip[data-one]').forEach((c) => c.addEventListener('click', () => {
       const v = c.dataset.one; state.one.has(v) ? state.one.delete(v) : state.one.add(v); render();
     }));
-    // 대표 카드의 "같은 작가 책 +N권" → 그 작가(시리즈) 책만, 목록 위 해제 칩 → 원래 목록
+    // 대표 카드의 "같은 작가 책 +N권" → 그 작가(시리즈) 책만, 목록 위 해제 칩(✕)·"모두 지우기"·결과 0권 안내의 버튼
     document.addEventListener('click', (e) => {
-      const g = e.target.closest('.grp-more, #grpBar [data-clear]'); if (!g) return;
-      if (g.dataset.clear) state[g.dataset.clear] = '';
+      const g = e.target.closest('.grp-more, [data-rm], [data-act="libclear"]'); if (!g) return;
+      if (g.dataset.act === 'libclear') { selectLib(null); return; }
+      if (g.dataset.rm === '*') clearConditions();
+      else if (g.dataset.rm) removeCondition(g.dataset.rm, g.dataset.v);
       else { state.au = g.dataset.g === 'au' ? g.dataset.v : ''; state.ser = g.dataset.g === 'ser' ? g.dataset.v : ''; }
-      render(); $('#listInfo').scrollIntoView({ block: 'nearest' });
+      render(); $('.tabs').scrollIntoView({ block: 'nearest' });
     });
-    $('#clearFilters')?.addEventListener('click', () => {
-      state.kdc2.clear(); state.form.clear(); state.flag.clear(); state.topic.clear(); state.pub = '';
-      state.one.clear(); state.au = ''; state.ser = ''; state.ce = 0;
-      state.lib = null; window.AgeShelfLib?.set(null); const ls = $('#libSelect'); if (ls) ls.value = '';
-      render();
-    });
+    $('#clearFilters')?.addEventListener('click', () => { clearConditions(); render(); });
     document.querySelectorAll('.tabs button').forEach((btn) => btn.addEventListener('click', () => { state.tab = btn.dataset.tab; render(); }));
     document.querySelectorAll('#yearBar .chip').forEach((c) => c.addEventListener('click', () => { state.y = Number(c.dataset.y || 0); render(); }));
     document.querySelectorAll('#plBar .chip').forEach((c) => c.addEventListener('click', () => { state.g = c.dataset.g; render(); }));
     $('#showNoisy').addEventListener('change', (e) => { state.noisy = e.target.checked; render(); });
     $('#moreBtn').addEventListener('click', renderMore);
-    // 카드 안 태그 칩 클릭 → 필터 적용
+    // 카드 태그(형태·주제) → 그 조건으로 거르기, 이미 걸린 태그를 다시 누르면 해제
     document.addEventListener('click', (e) => {
-      const t = e.target.closest('.badge.tag'); if (!t) return;
-      e.preventDefault(); const s = state[t.dataset.f]; if (s && !s.has(t.dataset.v)) { s.add(t.dataset.v); render(); }
+      const t = e.target.closest('.card .badge.tag[data-f]'); if (!t) return;
+      e.preventDefault(); const s = state[t.dataset.f]; if (!s) return;
+      s.has(t.dataset.v) ? s.delete(t.dataset.v) : s.add(t.dataset.v); render();
     });
+    $('#topicMore')?.addEventListener('click', () => { $('#topicChips').classList.toggle('open'); fitTopics(); });
+    if (state.topic.size) $('#topicChips')?.classList.add('open');
+    $('#filters').addEventListener('toggle', fitTopics);
+    window.addEventListener('resize', fitTopics);
     // 스크롤이 '더 보기'에 닿으면 자동으로 이어 그리기
     if ('IntersectionObserver' in window) {
       new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting) && !$('#moreBtn').hidden) renderMore(); }, { rootMargin: '600px' }).observe($('#more'));
     }
-    if (filtersActive() || state.tab !== 'fit') { $('#filters').open = !!filtersActive(); render(); }
+    if (filtersActive() || state.tab !== 'fit') render();
     else { render(); loadIndex().then(() => { if (!filtersActive() && state.tab === 'fit') render(); }).catch(() => {}); }
   </script>
 </Base>
 
-<style>
+<style is:global>
   .calc { color:var(--accent2); white-space:nowrap; }
+  .libbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; font-size:14px; margin:0 0 10px; }
+  .libbar select { padding:4px 6px; border:1px solid var(--line); border-radius:8px; font-size:13px; max-width:100%; background:#fff; }
+  #libPick { display:flex; flex-wrap:wrap; gap:6px; }
+  #libName { font-weight:600; }
+  .linkbtn { font:inherit; font-size:inherit; padding:0; border:0; background:none; color:var(--accent2); cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+  .xbtn { font:inherit; font-size:12px; line-height:1; padding:3px 6px; border:1px solid var(--line); border-radius:999px; background:#fff; color:var(--muted); cursor:pointer; }
+  .xbtn:hover { color:var(--fg); border-color:var(--fg); }
+  #grpBar .linkbtn { font-size:12px; }
+  .fsubs { margin-top:8px; padding:6px 8px; background:#f7f5f0; border-radius:8px; }
+  .fsubs b { font-size:11px; color:var(--muted); font-weight:600; margin-right:2px; }
+  #topicMore { font-size:12px; margin-top:4px; }
+  @media (max-width:560px) {
+    .fchips.topics:not(.open) { max-height:62px; overflow:hidden; }
+  }
 </style>

@@ -23,7 +23,7 @@ const nEligible: Record<number, number> = Object.fromEntries(ageData.map((d: any
     <h3>나이를 골라 시작하세요</h3>
     <div class="agepick">
       {ages.map((a) => (
-        <a href={`${base}/age/${a}`}><b>{labels[String(a)] ?? `${a}세`}</b><small>후보 {nEligible[a].toLocaleString()}권</small></a>
+        <a href={`${base}/age/${a}`}><b>{labels[String(a)] ?? `${a}세`}</b><small>{nEligible[a].toLocaleString()}권</small></a>
       ))}
       <a href={`${base}/months`} class="alt"><b>개월 수로</b><small>예: 30개월</small></a>
     </div>
