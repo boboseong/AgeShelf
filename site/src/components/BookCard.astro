@@ -2,7 +2,7 @@
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
 const base = SITE_BASE;
-const { b, rank, age } = Astro.props;
+const { b, rank, age, sortBy = 'popular' } = Astro.props;   // sortBy: 'popular' 많이 빌린 책(나이 페이지 첫 화면) · 'fit' 추천 도서
 const allAges: number[] = meta.profile_ages;
 // 막대는 1~10세만(bar_ages). 높이는 그 안의 최고점에 맞춘다 — card.js 의 색인 카드(비중 10자)와 같게
 const barAges: number[] = (meta as any).bar_ages ?? allAges.filter((a) => a <= 10);
@@ -15,7 +15,7 @@ const ageLabel = labels[String(age)] ?? `${age}세`;
 const max = Math.max(...prof, 1e-9);
 const centPct = Math.floor((b.cent ?? 0) * 100);
 const href = `${base}/b/?isbn=${b.isbn13}`;
-// 추천 도서 첫 화면 카드. card.js 의 AgeShelfCard(추천 도서)·AgeShelfBadges·AgeShelfActs 와 같은 마크업이어야 한다.
+// 나이 페이지 첫 화면 카드. card.js 의 AgeShelfCard(같은 sortBy)·AgeShelfBadges·AgeShelfActs 와 같은 마크업이어야 한다.
 // 배지는 최대 4개: 추천 연령 + 형태 1 + 주제 2. 도서관 버튼은 도서관을 고르면 브라우저에서 AgeShelfSyncActs 가 보이게 한다
 const centLabel = centPct >= 80 ? '딱 맞음' : centPct >= 50 ? '잘 맞음' : centPct >= 30 ? '가장자리' : '다른 나이 책';
 const topicIdx = (b.topics ?? []).map((t: string) => topicNames.indexOf(t)).filter((i: number) => i >= 0).sort((x: number, y: number) => x - y).slice(0, 2);   // 색인은 비트라 주제 번호 순 — 색인 로드 뒤 카드와 같게
@@ -34,7 +34,9 @@ const series: string = b.sn ?? '';
     <a href={href}>
       <div class="title">{b.title}</div>
       <div class="meta">{b.authors} · {b.publisher} · {b.year}</div>
-      <div class="rank"><span class="rk">#{rank}</span> · 추천도 <b>{Number(b.fit ?? 0).toFixed(1)}</b> · {centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : `${ageLabel} 적합도 ${centPct}%`} · <span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></div>
+      {sortBy === 'popular'
+        ? <div class="rank"><span class="rk">#{rank}</span> · <b><span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></b> · {centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : `${ageLabel} 적합도 ${centPct}%`}</div>
+        : <div class="rank"><span class="rk">#{rank}</span> · 추천도 <b>{Number(b.fit ?? 0).toFixed(1)}</b> · {centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : `${ageLabel} 적합도 ${centPct}%`} · <span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></div>}
     </a>
     <div class="badges">
       <span class="badge band">추천 {b.band}</span>

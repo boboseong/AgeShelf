@@ -8,7 +8,7 @@ const ages: number[] = meta.ages;
 const labels: Record<string, string> = m.labels ?? {};
 const ageData = await Promise.all(ages.map(async (a) => (await import(`../data/ages/${a}.json`)).default));
 const SHELF_N = 5;
-// 나이마다 추천 도서(고정 순서) 상위에서 표지 있는 책 5권. 첫 화면 카드(d.fit)는 이미 작가당·시리즈당 1권이라 나이 페이지 첫 화면과 같은 순서다
+// 나이마다 추천 도서(고정 순서) 상위에서 표지 있는 책 5권. d.fit 은 이미 작가당·시리즈당 1권인 추천 도서 순서(나이 페이지 첫 화면은 많이 빌린 책 d.pop)
 const shortTitle = (t: string) => {
   const full = String(t || '').trim();
   const mm = full.match(/^[(\[][^)\]]*[)\]]\s*(.+)$/);

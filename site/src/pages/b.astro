@@ -70,8 +70,8 @@ const topics: string[] = (meta as any).topics ?? [];
     function heldBy(b) { const lib = window.AgeShelfLib.get(); return lib ? (b.libs || []).includes(lib.code) : undefined; }
     function render(b) {
       document.title = `${b.title} · AgeShelf`;
-      const cents = b.cents || [], specs = b.specs || [], fits = b.fits || [], pops = b.pops || [];
-      // 막대·표는 1~10세만 보인다(BI = 그 나이들의 자료 위치). 비중·적합도·집중도 계산은 1~13세 전체 그대로
+      const cents = b.cents || [], fits = b.fits || [], pops = b.pops || [];
+      // 막대·표는 1~10세만 보인다(BI = 그 나이들의 자료 위치). 비중·적합도 계산은 1~13세 전체 그대로
       const BI = barAges.map((a) => profAges.indexOf(a)).filter((i) => i >= 0);
       const max = Math.max(...BI.map((i) => b.prof[i]), 1e-9);
       const bestIdx = cents.length ? cents.indexOf(Math.max(...cents)) : -1;
@@ -87,8 +87,6 @@ const topics: string[] = (meta as any).topics ?? [];
         row(`적합도 점수(${wCent})`, cols(cents, (v) => `<td style="${td}">${((v ?? 0) * wCent).toFixed(1)}</td>`)),
         row(`인기 점수(${wPop})`, cols(pops, (v, i) => `<td style="${td}">${b.obs[i] ? Number(v).toFixed(1) : '–'}</td>`)),
         row('<b>추천도(100)</b>', cols(fits, (v, i) => `<td style="${td}${elig(i) ? ';font-weight:700;color:var(--accent)' : ''}">${elig(i) ? Number(v).toFixed(1) : '–'}</td>`)),
-        row('집중도', cols(specs, (v) => `<td style="${td}">${Number(v ?? 0).toFixed(1)}</td>`)),
-        row('평균 대비 배율(참고)', cols(b.lifts || [], (v) => `<td style="${td}">${Number(v ?? 0).toFixed(2)}</td>`)),
       ].join('');
       root.innerHTML = `
       <div class="card detail">
@@ -108,8 +106,8 @@ const topics: string[] = (meta as any).topics ?? [];
           <div class="badges" style="margin-top:6px">${tagChips(b)}</div>
           <h3 style="font-size:14px;margin:16px 0 4px">나이별 대출 비중</h3>
           <div class="bars" style="height:80px">${bars}</div><div class="axis">${axis}</div>
-          <div class="tbl"><table>${table}</table></div><p class="sub" style="font-size:12px;margin:4px 0 0">표는 옆으로 밀어 볼 수 있습니다. 나이마다 회원 수가 달라 그 차이를 보정한 비중입니다. 막대와 표는 ${barAges[0]}~${barAges[barAges.length - 1]}세만 보여 주지만, 비중·적합도·집중도는 ${profAges[0]}~${profAges[profAges.length - 1]}세 대출을 모두 넣어 계산합니다.</p>
-          <p class="sub" style="font-size:12px;margin-top:8px"><b>추천도</b>(100점) = 적합도 점수(${wCent} × 연령 적합도) + 인기 점수(${wPop}점 만점, 그 나이 대출 건수를 로그로 줄여 그 나이에서 가장 많이 빌린 책과 비교한 값)입니다. 나이마다 그 나이 최고 기록을 기준으로 환산해 나이끼리 비교할 수 있습니다. 적합도 ${Math.round(centMin * 100)}% 미만이거나 대출 ${minLoans}건 미만인 나이는 후보에서 빠집니다(–). <b>연령 적합도</b>는 이 책 독자 분포에서 그 나이가 중앙에 얼마나 가까운지(중앙 100%, 양 끝 0%)이고, <b>집중도</b>는 ${profAges.length}개 나이(${profAges[0]}~${profAges[profAges.length - 1]}세)에 고르게 퍼졌을 때 1입니다. <a href="${base}/about#terms" style="color:var(--accent2)">용어 풀이 ▸</a></p>
+          <div class="tbl"><table>${table}</table></div><p class="sub" style="font-size:12px;margin:4px 0 0">표는 옆으로 밀어 볼 수 있습니다. 나이마다 회원 수가 달라 그 차이를 보정한 비중입니다. 막대와 표는 ${barAges[0]}~${barAges[barAges.length - 1]}세만 보여 주지만, 비중·적합도는 ${profAges[0]}~${profAges[profAges.length - 1]}세 대출을 모두 넣어 계산합니다.</p>
+          <p class="sub" style="font-size:12px;margin-top:8px"><b>추천도</b>(100점) = 적합도 점수(${wCent} × 연령 적합도) + 인기 점수(${wPop}점 만점, 그 나이 대출 건수를 로그로 줄여 그 나이에서 가장 많이 빌린 책과 비교한 값)입니다. 나이마다 그 나이 최고 기록을 기준으로 환산해 나이끼리 비교할 수 있습니다. 적합도 ${Math.round(centMin * 100)}% 미만이거나 대출 ${minLoans}건 미만인 나이는 후보에서 빠집니다(–). <b>연령 적합도</b>는 이 책 독자 분포에서 그 나이가 중앙에 얼마나 가까운지(중앙 100%, 양 끝 0%)입니다. <a href="${base}/about#terms" style="color:var(--accent2)">용어 풀이 ▸</a></p>
           ${kwBlock(b)}
           ${b.detail ? `<p style="font-size:13px"><a href="${esc(b.detail)}" target="_blank" rel="noopener" style="color:var(--accent2)">정보나루 도서 상세 →</a></p>` : ''}
         </div>
