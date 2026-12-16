@@ -1,0 +1,136 @@
+---
+import Base from '../layouts/Base.astro';
+import meta from '../data/meta.json';
+import { SITE_BASE } from '../config';
+// 내 서재 (PLAN 12): 읽었다고 표시하고 별점을 준 책 모아 보기. 기록은 브라우저(localStorage, card.js AgeShelfRead)에만 있어
+// 서버에서는 틀만 그리고 내용은 브라우저에서 채운다. 줄마다 별점 고치기·빼기, 아래에 기록 파일로 받기·불러오기.
+const base = SITE_BASE;
+const firstAge: number = (meta.ages as number[])[0];
+---
+<Base title="내 서재">
+  <h2>내 서재</h2>
+  <div class="sub">읽었다고 표시한 책이 여기 모여요</div>
+  <div id="shStats" class="sh-stats" hidden>
+    <div><b id="stAll">0</b><span>지금까지 읽은 책</span></div>
+    <div><b id="stMonth">0</b><span>이번 달</span></div>
+    <div><b id="stFive" class="five">0</b><span>별 다섯 개</span></div>
+  </div>
+  <div id="shSorts" class="fchips" style="margin:14px 0" hidden>
+    <button class="chip on" type="button" data-sort="recent">최근 읽은 순</button>
+    <button class="chip" type="button" data-sort="stars">별점 높은 순</button>
+    <button class="chip" type="button" data-sort="five">별 다섯 개만</button>
+  </div>
+  <div id="shList" class="sh-list" hidden></div>
+  <div style="text-align:center;margin:12px 0"><button class="chip" id="shMore" type="button" hidden>더 보기</button></div>
+  <div id="shEmpty" class="sh-empty" hidden>
+    <p><b>아직 읽은 책이 없어요.</b></p>
+    <p>나이별 목록에서 표지 위의 <span class="rd" style="position:static;vertical-align:middle"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>읽었어요</span></span> 를 누르고 별점을 주면, 그 책은 목록에서 빠지고 여기에 모여요.</p>
+    <p><a class="chip" href={`${base}/age/${firstAge}`}>나이별 목록 보러 가기</a></p>
+  </div>
+  <div class="sh-backup">
+    <p>기록은 이 기기의 이 브라우저에만 저장돼요. 기기를 바꾸거나 브라우저 기록을 지우기 전에 파일로 받아 두세요.</p>
+    <div>
+      <button type="button" id="shExport">기록 파일로 받기</button>
+      <button type="button" id="shImport">파일에서 불러오기</button>
+      <input type="file" id="shFile" accept="application/json,.json" hidden />
+    </div>
+  </div>
+
+  <script is:inline define:vars={{ base }}>
+    const $ = (s) => document.querySelector(s);
+    const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const R = window.AgeShelfRead, PAGE = 60;
+    let sort = 'recent', shown = PAGE;
+    function when(at) {
+      const d = new Date(at), now = new Date();
+      if (d.toDateString() === now.toDateString()) return '오늘 읽음';
+      return `${d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}년 ` : ''}${d.getMonth() + 1}월 ${d.getDate()}일`;
+    }
+    function row([isbn, x]) {
+      const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
+      const cv = x.cv ? `<img class="cover" src="${esc(window.AgeShelfBiblio.listCover(x.cv))}" data-small="${esc(x.cv)}" alt="" loading="lazy">` : '<div class="cover"></div>';
+      return `<div class="sh-row" data-isbn="${esc(isbn)}">
+        <a class="sh-cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>
+        <div class="sh-body">
+          <a href="${href}"><div class="title">${esc(main)}</div></a>
+          <div class="meta">${[x.by, when(x.at)].filter(Boolean).map(esc).join(' · ')}</div>
+          ${x.memo ? `<div class="sh-memo">${esc(x.memo)}</div>` : ''}
+          <div class="sh-rate"><span class="stars" role="group" aria-label="별점">${window.AgeShelfStars(x.r, `${main} `)}</span><span class="word">${R.words[x.r]}</span></div>
+        </div>
+        <button type="button" class="sh-rm" data-rm title="읽은 책에서 빼면 나이별 목록에 다시 보입니다">빼기</button>
+      </div>`;
+    }
+    function render() {
+      const all = Object.entries(R.all()), now = new Date();
+      const has = all.length > 0;
+      $('#shStats').hidden = $('#shSorts').hidden = $('#shList').hidden = !has; $('#shEmpty').hidden = has;
+      $('#stAll').innerHTML = `${all.length.toLocaleString()}<small>권</small>`;
+      $('#stMonth').innerHTML = `${all.filter(([, x]) => { const d = new Date(x.at); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); }).length.toLocaleString()}<small>권</small>`;
+      $('#stFive').innerHTML = `${all.filter(([, x]) => x.r === 5).length.toLocaleString()}<small>권</small>`;
+      document.querySelectorAll('#shSorts .chip').forEach((c) => c.classList.toggle('on', c.dataset.sort === sort));
+      let list = sort === 'five' ? all.filter(([, x]) => x.r === 5) : all;
+      list.sort((a, b) => (sort === 'stars' ? b[1].r - a[1].r : 0) || b[1].at - a[1].at);
+      $('#shList').innerHTML = list.length ? list.slice(0, shown).map(row).join('') : '<p class="sub" style="margin:14px 0;text-align:center">별 다섯 개를 준 책이 아직 없어요.</p>';
+      const left = list.length - shown;
+      $('#shMore').hidden = left <= 0; $('#shMore').textContent = left > 0 ? `더 보기 (남은 ${left.toLocaleString()}권)` : '';
+      $('#shExport').disabled = !has;
+    }
+    $('#shSorts').addEventListener('click', (e) => { const c = e.target.closest('[data-sort]'); if (c) { sort = c.dataset.sort; shown = PAGE; render(); } });
+    $('#shMore').addEventListener('click', () => { shown += PAGE; render(); });
+    $('#shList').addEventListener('click', (e) => {
+      const rowEl = e.target.closest('.sh-row'); if (!rowEl) return;
+      const isbn = rowEl.dataset.isbn, st = e.target.closest('.star');
+      if (st) { R.set(isbn, Number(st.dataset.star)); return; }
+      if (e.target.closest('[data-rm]')) {
+        const keep = { ...R.get(isbn) }; R.remove(isbn);
+        window.AgeShelfReadToast(`<b>${esc(window.AgeShelfBiblio.splitTitle(keep.t).main)}</b> 읽은 책에서 뺐어요`, () => R.put(isbn, keep));
+      }
+    });
+    $('#shExport').addEventListener('click', () => {
+      const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([R.exportText()], { type: 'application/json' })); a.download = `ageshelf-읽은책-${ymd}.json`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    $('#shImport').addEventListener('click', () => $('#shFile').click());
+    $('#shFile').addEventListener('change', async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const n = R.importText(await f.text()); e.target.value = '';
+      window.AgeShelfReadToast(n < 0 ? 'AgeShelf 기록 파일이 아니에요' : n ? `${n.toLocaleString()}권을 불러왔어요` : '새로 불러올 책이 없어요 (이미 다 들어 있어요)');
+    });
+    document.addEventListener('ageshelf:read', render);
+    render();
+  </script>
+</Base>
+
+<style is:global>
+  .sh-stats { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; max-width:560px; }
+  .sh-stats > div { background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; padding:10px 12px; }
+  .sh-stats b { display:block; font-size:22px; line-height:1.2; }
+  .sh-stats b small { font-size:13px; font-weight:500; }
+  .sh-stats b.five { color:#b85a1c; }
+  .sh-stats span { font-size:12px; color:var(--muted); }
+  .sh-list { max-width:760px; background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; padding:0 12px; }
+  .sh-row { display:grid; grid-template-columns:56px minmax(0,1fr) auto; gap:12px; padding:12px 0; border-bottom:1px solid #f1eee7; }
+  .sh-row:last-child { border-bottom:0; }
+  .sh-cv .cover { width:56px; height:78px; }
+  .sh-body .title { font-weight:600; font-size:15px; line-height:1.3; letter-spacing:-0.01em; }
+  .sh-body .meta { font-size:12px; color:var(--muted); }
+  .sh-memo { font-size:13px; color:#4d493f; margin-top:2px; overflow-wrap:anywhere; }
+  .sh-rate { display:flex; align-items:center; flex-wrap:wrap; gap:0 8px; margin:0 0 -8px -9px; }
+  .sh-rate .star { width:38px; }
+  .sh-rate .star svg { width:22px; height:22px; }
+  .sh-rate .word { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .sh-rm { align-self:start; min-height:44px; padding:0 4px; border:0; background:none; font:inherit; font-size:12px; color:var(--muted); text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+  .sh-rm:hover { color:var(--fg); }
+  .sh-empty { max-width:560px; margin:18px 0; padding:18px 16px; background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; font-size:14px; }
+  .sh-empty p { margin:0 0 10px; }
+  .sh-empty p:last-child { margin:14px 0 0; }
+  .sh-empty a.chip { display:inline-block; padding:8px 14px; font-size:13px; }
+  .sh-backup { max-width:760px; margin-top:20px; padding:12px; border:1px dashed #cfc9bd; border-radius:8px; }
+  .sh-backup p { margin:0 0 8px; font-size:13px; color:#4d493f; }
+  .sh-backup > div { display:flex; gap:8px; }
+  .sh-backup button { flex:1; min-height:44px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--fg); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+  .sh-backup button:hover:not(:disabled) { border-color:var(--accent2); color:#2c5b4c; }
+  .sh-backup button:disabled { color:#b1aa9e; cursor:not-allowed; }
+</style>

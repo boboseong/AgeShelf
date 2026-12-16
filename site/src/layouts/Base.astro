@@ -134,17 +134,62 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
       .flabel { flex:none; padding-top:0; }
     }
     #pubSelect { padding:5px 8px; border:1px solid var(--line); border-radius:8px; font-size:12px; max-width:260px; }
+    /* ── 읽은 책 (PLAN 12) ── 카드 표지 위 [✓ 읽었어요] 버튼, 별점 덮개, 알림 띠, 머리글 '내 서재' */
+    .card { position:relative; }
+    .rd { position:absolute; top:7px; left:7px; z-index:1; display:inline-flex; align-items:center; gap:3px; height:26px; padding:0 9px 0 6px; border:0; border-radius:999px; background:#fff; color:#2c5b4c; font:inherit; font-size:12px; font-weight:600; line-height:1; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,.3); cursor:pointer; }
+    .rd::after { content:''; position:absolute; inset:-9px -6px; }   /* 누르는 넓이 44px */
+    .rd:hover { background:#e6f1ec; }
+    .rd.on { background:var(--accent2); color:#fff; }
+    .card.isread > .cv, .card.isread > .cbody, .card.isread > .grp { opacity:.5; }
+    .card.rd-out { opacity:0; transform:scale(.97); transition:opacity .22s ease, transform .22s ease; }
+    .rd-ov { position:absolute; inset:0; z-index:2; border-radius:8px; background:rgba(34,33,31,.9); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:8px 12px; text-align:center; animation:rdin .15s ease; }
+    @keyframes rdin { from { opacity:0; } to { opacity:1; } }
+    .rd-q { font-size:16px; font-weight:600; }
+    .rd-h { font-size:12px; color:#d4d0c8; }
+    .rd-x, .rd-rm { font:inherit; border:0; background:none; color:#fff; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+    .rd-x { position:absolute; top:0; right:4px; min-height:40px; padding:0 10px; font-size:13px; }
+    .rd-rm { font-size:12px; padding:6px 0; }
+    .rd-stars, .stars { display:inline-flex; }
+    .star { width:44px; height:44px; padding:0; border:0; background:none; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; color:#b1aa9e; }
+    .star svg { width:30px; height:30px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linejoin:round; }
+    .star.on { color:var(--accent); }
+    .star.on svg { fill:currentColor; }
+    .rd-ov .star { width:48px; height:48px; color:#f0b98f; }
+    .rd-ov .star svg { width:34px; height:34px; }
+    .rd-ov .star.on, .rd-ov .rd-stars:hover .star { color:#f0a35e; }
+    .rd-ov .rd-stars:hover .star svg { fill:currentColor; }
+    .rd-ov .rd-stars:hover .star:hover ~ .star svg { fill:none; }
+    .star:focus-visible, .rd:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; border-radius:8px; }
+    .rd-ov .star:focus-visible { outline-color:#fff; }
+    #readToast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:99; display:flex; align-items:center; gap:10px; width:max-content; max-width:calc(100vw - 24px); padding:4px 8px 4px 16px; border-radius:14px; background:#22211f; color:#fff; font-size:14px; box-shadow:0 8px 24px rgba(0,0,0,.25); }
+    #readToast i { font-style:normal; color:#f0b98f; }
+    #readToast button { flex:none; min-height:44px; padding:0 8px; border:0; background:none; color:#f0b98f; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+    .shelflink { display:inline-flex; align-items:center; gap:5px; padding:5px 11px; border:1px solid var(--line); border-radius:999px; background:#fff; font-size:13px; font-weight:600; white-space:nowrap; }
+    .shelflink:hover, .shelflink.on { border-color:var(--accent2); }
+    .shelflink b { color:#2c5b4c; }
+    .shelflink svg { color:var(--accent2); }
+    .readbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 10px; padding:8px 12px; background:#e6f1ec; border-radius:8px; font-size:13px; color:#2c5b4c; }
+    .readbar .linkbtn { color:#2c5b4c; font-weight:600; white-space:nowrap; }
+    .rdmark { color:#2c5b4c; font-weight:600; white-space:nowrap; }
+    @media (max-width:560px) { .hsearch { width:150px !important; } }   /* '내 서재'가 들어와도 머리글 둘째 줄이 한 줄에 들어가게 */
   </style>
   <script is:inline define:vars={{ dataVersion: (meta as any).build ?? meta.generated, base }}>window.__dataVersion = dataVersion; window.__base = base;</script>
   <script is:inline set:html={biblioInline}></script>
   <script src={`${base}/js/card.js`} is:inline></script>
+  <script is:inline>
+    // 머리글 '내 서재 N': 읽은 책 권수 (기록이 바뀔 때마다)
+    (function () {
+      const paint = () => { const el = document.getElementById('shelfCount'); if (el) { const n = window.AgeShelfRead.count(); el.textContent = n ? n.toLocaleString() : ''; } };
+      document.addEventListener('DOMContentLoaded', paint); document.addEventListener('ageshelf:read', paint);
+    })();
+  </script>
 </head>
 <body>
   <header><div class="wrap">
     <div class="brand" style="justify-content:space-between;flex-wrap:wrap">
       <span style="display:flex;align-items:baseline;gap:10px"><a href={`${base}/`}><h1>AgeShelf</h1></a><small>한 살 단위로 보는 우리 아이 도서관 인기 책</small></span>
-      <span style="display:flex;align-items:center;gap:12px"><a href={`${base}/about`} class={'aboutlink' + (current.includes('/about') ? ' on' : '')}>사이트 소개</a>
-      <form action={`${base}/search`} method="get" style="margin:0"><input name="q" type="search" placeholder="책 제목·저자 검색" style="padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;width:200px" /></form></span>
+      <span style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><a href={`${base}/shelf`} class={'shelflink' + (current.includes('/shelf') ? ' on' : '')} title="읽었다고 표시한 책 모아 보기"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M9 19V5M14 19V8M19.5 19l-3-11M3 20h18"/></svg>내 서재 <b id="shelfCount"></b></a><a href={`${base}/about`} class={'aboutlink' + (current.includes('/about') ? ' on' : '')}>사이트 소개</a>
+      <form action={`${base}/search`} method="get" style="margin:0"><input name="q" type="search" class="hsearch" placeholder="책 제목·저자 검색" style="padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;width:200px" /></form></span>
     </div>
     <nav class="ages">
       {ages.map((a) => <a href={`${base}/age/${a}`} class={current.includes(`/age/${a}`) ? 'on' : ''}>{(meta as any).labels?.[String(a)] ?? `${a}세`}</a>)}
