@@ -136,10 +136,19 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     #pubSelect { padding:5px 8px; border:1px solid var(--line); border-radius:8px; font-size:12px; max-width:260px; }
     /* ── 읽은 책 (PLAN 12) ── 카드 표지 위 [✓ 읽었어요] 버튼, 별점 덮개, 알림 띠, 머리글 '내 서재' */
     .card { position:relative; }
-    .rd { position:absolute; top:7px; left:7px; z-index:1; display:inline-flex; align-items:center; gap:3px; height:26px; padding:0 9px 0 6px; border:0; border-radius:999px; background:#fff; color:#2c5b4c; font:inherit; font-size:12px; font-weight:600; line-height:1; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,.3); cursor:pointer; }
-    .rd::after { content:''; position:absolute; inset:-9px -6px; }   /* 누르는 넓이 44px */
-    .rd:hover { background:#e6f1ec; }
-    .rd.on { background:var(--accent2); color:#fff; }
+    /* 평소에는 연한 체크만(글자는 접어 둠), 마우스가 카드에 오면 [✓ 읽었어요]로 펼쳐진다 (2026-12-16 사용자 결정). 읽은 책(.on)·예시(.show)는 늘 펼친 꼴 */
+    .rd { position:absolute; top:7px; left:7px; z-index:1; display:inline-flex; align-items:center; height:26px; min-width:26px; justify-content:center; padding:0 6px; border:0; border-radius:999px; background:rgba(255,255,255,.72); color:#8a857b; font:inherit; font-size:12px; font-weight:600; line-height:1; white-space:nowrap; box-shadow:0 1px 2px rgba(0,0,0,.14); cursor:pointer; transition:background .15s ease, color .15s ease, box-shadow .15s ease; }
+    .rd::after { content:''; position:absolute; inset:-9px; }   /* 누르는 넓이 44px */
+    .rd span { max-width:0; margin-left:0; opacity:0; overflow:hidden; transition:max-width .18s ease, opacity .15s ease, margin-left .18s ease; }
+    .rd.on, .rd.show, .rd:focus-visible, .card.rating > .rd { background:#fff; color:#2c5b4c; box-shadow:0 1px 4px rgba(0,0,0,.3); }
+    .rd.on span, .rd.show span, .rd:focus-visible span, .card.rating > .rd span { max-width:90px; margin-left:3px; opacity:1; }
+    @media (hover:hover) {
+      .card:hover > .rd { background:#fff; color:#2c5b4c; box-shadow:0 1px 4px rgba(0,0,0,.3); }
+      .card:hover > .rd span { max-width:90px; margin-left:3px; opacity:1; }
+      .rd:hover { background:#e6f1ec !important; }
+    }
+    .rd.on, .card:hover > .rd.on { background:var(--accent2); color:#fff; }
+    .rd.on:hover { background:#356a5a !important; }
     .card.isread > .cv, .card.isread > .cbody, .card.isread > .grp { opacity:.5; }
     .card.rd-out { opacity:0; transform:scale(.97); transition:opacity .22s ease, transform .22s ease; }
     .rd-ov { position:absolute; inset:0; z-index:2; border-radius:8px; background:rgba(34,33,31,.9); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:8px 12px; text-align:center; animation:rdin .15s ease; }

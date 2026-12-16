@@ -298,7 +298,7 @@
   }
   window.AgeShelfReadBtn = function (isbn, title, authors, cv, age, rd) {
     const r = rd || window.AgeShelfRead.rating(isbn);
-    return `<button type="button" class="rd${r > 0 ? ' on' : ''}" data-read="${esc(isbn)}" data-t="${esc(title)}" data-by="${esc(window.AgeShelfBiblio.credits(authors))}" data-cv="${esc(cv || '')}" data-age="${esc(age ?? '')}" title="${r > 0 ? '별점을 바꾸거나 읽은 책에서 뺍니다' : '읽은 책으로 표시하고 별점 주기'}">${CHECK_SVG}<span>${r > 0 ? `읽은 책 ★${r}` : '읽었어요'}</span></button>`;
+    return `<button type="button" class="rd${r > 0 ? ' on' : ''}" data-read="${esc(isbn)}" data-t="${esc(title)}" data-by="${esc(window.AgeShelfBiblio.credits(authors))}" data-cv="${esc(cv || '')}" data-age="${esc(age ?? '')}" title="${r > 0 ? '별점을 바꾸거나 읽은 책에서 뺍니다' : '읽은 책으로 표시하고 별점 주기'}">${CHECK_SVG}<span>${r > 0 ? `읽은 책 ★${r}` : '읽었어요'}</span></button>`;   // 글자는 평소 접혀 있다가 마우스가 오면 펼쳐진다(CSS)
   };
   // 서버에서 그린 카드·기록이 바뀐 뒤: 버튼과 카드 흐림을 기록에 맞춘다 (다른 판을 읽어 흐려진 카드는 목록을 다시 그릴 때 맞춰진다)
   window.AgeShelfSyncRead = function (root = document) {
