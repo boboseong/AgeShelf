@@ -143,17 +143,24 @@ const tabDesc: Record<string, string> = {
     let plData = null, plLoading = null;   // 도서관당 대출: { years, min: {book, set}, book·set: Map(isbn → [순위, 대출 합, 연수, 소장 수, 100곳당 연 대출, 대출순]) }
     let current = [];      // 현재 조건의 전체 결과 (시리즈 캡 적용, 순서대로)
     let shown = 0;
-    const params = new URLSearchParams(location.search);
-    for (const f of SETS) (params.get(f) || '').split(',').filter(Boolean).forEach((v) => state[f].add(v));
-    state.pub = params.get('pub') || '';
-    if (params.get('one')) { state.one.clear(); params.get('one').split(',').filter((v) => v === 'a' || v === 's').forEach((v) => state.one.add(v)); }
-    state.au = params.get('au') || ''; state.ser = params.get('ser') || '';
-    if (CE_STEPS.includes(Number(params.get('ce')))) state.ce = Number(params.get('ce'));
-    // 탭: 주소에 tab 이 없으면 인기순(2026-12-16부터 기본). 인기·적합도순은 tab=fit. 예전 tab=popular·cent·perlib 주소도 그대로 열린다.
-    // 예전 noisy(다른 나이 책도 보기) 토글은 없어졌다. 관련 파라미터가 있어도 무시한다
-    if (['fit', 'cent', 'popular'].includes(params.get('tab')) || (perlib && params.get('tab') === 'perlib')) state.tab = params.get('tab');
-    if (state.tab === 'perlib' && params.get('g') === 'set') state.g = 'set';
-    if (state.tab === 'popular' && years.includes(Number(params.get('y')))) state.y = Number(params.get('y'));
+    let pushNext = false;  // 다음 주소 갱신을 새 기록으로 (같은 작가·시리즈 보기로 들어갈 때)
+    // 주소 → 조건. 처음 열 때와, 뒤로·앞으로 가기(popstate)로 "같은 작가 책" 보기에서 돌아올 때 쓴다
+    function readURL() {
+      const params = new URLSearchParams(location.search);
+      SETS.forEach((f) => state[f].clear());
+      for (const f of SETS) (params.get(f) || '').split(',').filter(Boolean).forEach((v) => state[f].add(v));
+      state.pub = params.get('pub') || '';
+      state.one = new Set(ONE_DEFAULT);
+      if (params.get('one')) { state.one.clear(); params.get('one').split(',').filter((v) => v === 'a' || v === 's').forEach((v) => state.one.add(v)); }
+      state.au = params.get('au') || ''; state.ser = params.get('ser') || '';
+      state.ce = CE_STEPS.includes(Number(params.get('ce'))) ? Number(params.get('ce')) : 0;
+      // 탭: 주소에 tab 이 없으면 인기순(2026-12-16부터 기본). 인기·적합도순은 tab=fit. 예전 tab=popular·cent·perlib 주소도 그대로 열린다.
+      // 예전 noisy(다른 나이 책도 보기) 토글은 없어졌다. 관련 파라미터가 있어도 무시한다
+      state.tab = (['fit', 'cent', 'popular'].includes(params.get('tab')) || (perlib && params.get('tab') === 'perlib')) ? params.get('tab') : 'popular';
+      state.g = state.tab === 'perlib' && params.get('g') === 'set' ? 'set' : 'book';
+      state.y = state.tab === 'popular' && years.includes(Number(params.get('y'))) ? Number(params.get('y')) : 0;
+    }
+    readURL();
     state.lib = window.AgeShelfLib?.get() || null;
 
     // 걸린 조건(도서관 제외) 목록: [키, 값, 이름]. 목록 위 해제 칩과 필터 개수에 쓴다
@@ -228,13 +235,21 @@ const tabDesc: Record<string, string> = {
       bar.hidden = !conds.length;
       $('#filterCount').textContent = conds.length ? `${conds.length}개 적용` : '';
       syncLibBar();
+      // "같은 작가 책 +N권"으로 그 작가·시리즈만 볼 때는 기록을 하나 쌓아 뒤로 가기가 원래 목록으로 돌아오게 한다(grp: 들어오기 전 주소).
+      // 나머지 조건 바꾸기는 지금 기록을 고쳐 쓴다(저장해 둔 스크롤 위치는 남긴다)
+      const url = stateURL();
+      if (pushNext && url !== location.pathname + location.search) history.pushState({ grp: location.pathname + location.search }, '', url);
+      else history.replaceState(history.state, '', url);
+      pushNext = false;
+    }
+    function stateURL() {
       const p = new URLSearchParams();
       for (const f of ['kdc2', 'form', 'flag', 'topic', 'kg']) if (state[f].size) p.set(f, [...state[f]].join(','));
       if (state.pub) p.set('pub', state.pub); if (state.ce) p.set('ce', String(state.ce)); if (state.tab !== 'popular') p.set('tab', state.tab);
       if (state.tab === 'popular' && state.y) p.set('y', String(state.y));
       if (state.tab === 'perlib' && state.g !== 'book') p.set('g', state.g);
       if (!oneIsDefault()) p.set('one', state.one.size ? [...state.one].sort().join(',') : 'none'); if (state.au) p.set('au', state.au); if (state.ser) p.set('ser', state.ser);
-      history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : ''));
+      return location.pathname + (p.toString() ? '?' + p : '');
     }
     async function loadIndex() {
       if (index) return index;
@@ -426,7 +441,13 @@ const tabDesc: Record<string, string> = {
       if (g.dataset.act === 'libclear') { selectLib(null); return; }
       if (g.dataset.rm === '*') clearConditions();
       else if (g.dataset.rm) removeCondition(g.dataset.rm, g.dataset.v);
-      else { state.au = g.dataset.g === 'au' ? g.dataset.v : ''; state.ser = g.dataset.g === 'ser' ? g.dataset.v : ''; }
+      else {
+        // 돌아올 때 같은 자리를 보이도록 지금 기록에 스크롤 위치와 그려 둔 카드 수를 적어 둔다
+        history.replaceState({ ...(history.state || {}), y: scrollY, shown }, '');
+        state.au = g.dataset.g === 'au' ? g.dataset.v : ''; state.ser = g.dataset.g === 'ser' ? g.dataset.v : ''; pushNext = true;
+      }
+      // 작가·시리즈 조건을 ✕ 로 풀어 들어오기 전 목록과 같아지면 뒤로 가기로 — 같은 목록이 기록에 두 번 남지 않고 자리도 되살아난다
+      if (g.dataset.rm && history.state?.grp && history.state.grp === stateURL()) { history.back(); return; }
       render(); $('.tabs').scrollIntoView({ block: 'nearest' });
     });
     $('#clearFilters')?.addEventListener('click', () => { clearConditions(); render(); });
@@ -448,7 +469,24 @@ const tabDesc: Record<string, string> = {
     if ('IntersectionObserver' in window) {
       new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting) && !$('#moreBtn').hidden) renderMore(); }, { rootMargin: '600px' }).observe($('#more'));
     }
-    if (filtersActive() || state.tab !== 'popular' || state.y) render();
+    // 뒤로·앞으로 가기: 주소대로 조건을 되살리고, 적어 둔 카드 수만큼 그린 뒤 그 스크롤 위치로
+    async function restore(saved) {
+      if (saved && typeof saved.y === 'number') await loadIndex().catch(() => {});
+      await render();
+      if (saved && typeof saved.y === 'number') {
+        while (shown < (saved.shown || 0) && !$('#moreBtn').hidden) renderMore();
+        scrollTo(0, saved.y);
+        const { y, shown: n, ...rest } = saved;
+        history.replaceState(Object.keys(rest).length ? rest : null, '');   // 한 번 쓴 자리는 지운다(떠날 때 다시 적는다)
+      } else if (state.au || state.ser) $('.tabs').scrollIntoView({ block: 'nearest' });
+    }
+    window.addEventListener('popstate', (e) => { readURL(); restore(e.state); });
+    // 상세 페이지 등으로 떠날 때도 자리를 적어 둔다 — 뒤로 와서 페이지가 새로 열리면(목록은 늦게 그려져 브라우저가 자리를 못 찾음) 그 자리로
+    // 자리는 이 페이지가 직접 되살린다 — 브라우저 자동 복원은 목록이 그려지기 전에 맨 위로 끝나 버리기도 한다
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    window.addEventListener('pagehide', () => { try { history.replaceState({ ...(history.state || {}), y: scrollY, shown }, ''); } catch {} });
+    if (history.state && typeof history.state.y === 'number') restore(history.state);
+    else if (filtersActive() || state.tab !== 'popular' || state.y) render();
     else { render(); loadIndex().then(() => { if (!filtersActive() && state.tab === 'popular' && !state.y) render(); }).catch(() => {}); }
   </script>
 </Base>
