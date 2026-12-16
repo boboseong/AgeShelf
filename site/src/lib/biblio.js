@@ -49,15 +49,11 @@ export function credits(raw) {
   return list.map((c) => c.roles.length ? `${c.name} ${c.roles.join('·')}` : c.name).join(', ') + (more ? ' 외' : '');
 }
 
-// 주 연령 구간(카드 배지 "주로 3~5세"): 첫 칸(1세)이 "0~1세"로 표기되는 사이트면 밴드의 첫 나이도 0 으로 ("1~4세" → "0~4세", "1세" → "0~1세")
+// 주 연령 구간(상세 첫 문장 "3~8세 아이들이 많이 빌립니다"): 첫 칸(1세)이 "0~1세"로 표기되는 사이트면 밴드의 첫 나이도 0 으로 ("1~4세" → "0~4세", "1세" → "0~1세")
 // labels 는 meta.labels (나이 → 표기)
 export function bandLabel(band, labels) {
   const s = String(band || '');
   return labels && labels['1'] === '0~1세' ? s.replace(/^1세$/, '0~1세').replace(/^1~/, '0~') : s;
-}
-// 카드 배지 문구: 빌린 아이들 가운데 절반이 몰린 나이 구간 → "주로 3~5세" (목록·검색 카드, /about 예시가 모두 이것을 쓴다)
-export function bandBadge(band, labels) {
-  return `주로 ${bandLabel(band, labels)}`;
 }
 
 // 목록 카드 표지 주소: 카드 표지 칸(약 110px 폭, 2배 화면이면 220px)에 맞는 크기로. 책 상세(b.astro bigCover)보다 작게 — 한 화면에 여러 장이라 용량을 줄인다

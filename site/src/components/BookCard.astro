@@ -1,7 +1,7 @@
 ---
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
-import { splitTitle, credits, bandBadge, listCover } from '../lib/biblio.js';
+import { splitTitle, credits, listCover } from '../lib/biblio.js';
 const base = SITE_BASE;
 const { b, rank, age, sortBy = 'popular' } = Astro.props;   // sortBy: 'popular' 인기순(나이 페이지 첫 화면) · 'fit' 인기·적합도순
 const allAges: number[] = meta.profile_ages;
@@ -17,21 +17,22 @@ const max = Math.max(...prof, 1e-9);
 const centPct = Math.floor((b.cent ?? 0) * 100);
 const href = `${base}/b/?isbn=${b.isbn13}`;
 // 나이 페이지 첫 화면 카드. card.js 의 AgeShelfCard(같은 sortBy)·AgeShelfBadges·AgeShelfActs 와 같은 마크업이어야 한다.
-// 배지는 최대 4개: 주 연령 구간("주로 3~5세") + 형태 1 + 주제 2. 표지 칸은 AgeShelfCover 와 같다.
+// 배지는 최대 3개: 형태 1 + 주제 2 (하나도 없으면 배지 줄을 그리지 않는다). 표지 칸은 AgeShelfCover 와 같다.
 // 맨 아래 줄(.grp)은 늘 있고 오른쪽 끝에 [도서관][알라딘] 작은 링크(AgeShelfActs inline). 도서관 링크는 도서관을 고르면 브라우저에서 AgeShelfSyncActs 가 보이게 한다
 const centLabel = centPct >= 80 ? '딱 맞음' : centPct >= 50 ? '잘 맞음' : centPct >= 30 ? '가장자리' : '다른 나이 책';
 const topicIdx = (b.topics ?? []).map((t: string) => topicNames.indexOf(t)).filter((i: number) => i >= 0).sort((x: number, y: number) => x - y).slice(0, 2);   // 색인은 비트라 주제 번호 순 — 색인 로드 뒤 카드와 같게
 const loans = Number(b.loan_count).toLocaleString();
+const hasBadges = (b.form && b.form !== '기타') || !!b.picture || topicIdx.length > 0;
 // 작가당·시리즈당 1권(기본)으로 숨긴 책 수 → card.js groupLinks 와 같은 버튼
 const more = b.more ?? { a: 0, s: 0 };
 const author: string = b.an ?? '';
 const series: string = b.sn ?? '';
-// 제목·저자·주 연령 구간: 책 상세·card.js 와 같은 규칙(src/lib/biblio.js), card.js AgeShelfTitle·AgeShelfByline 과 같은 마크업
+// 제목·저자: 책 상세·card.js 와 같은 규칙(src/lib/biblio.js), card.js AgeShelfTitle·AgeShelfByline 과 같은 마크업
 const { main, sub } = splitTitle(b.title);
 const byline = [credits(b.authors), b.pubn || b.publisher, String(b.year ?? '').trim()].filter(Boolean).join(' · ');   // 출판사는 상세처럼 정리한 이름
 ---
 <div class="card" data-isbn={b.isbn13}>
-  <a class="cv" href={href} tabindex="-1" aria-hidden="true">{b.cover ? <><img class="cvbg" src={listCover(b.cover)} data-small={b.cover} alt="" loading="lazy" /><img class="cover" src={listCover(b.cover)} data-small={b.cover} alt="" loading="lazy" /></> : <div class="cover"></div>}</a>
+  <a class="cv" href={href} tabindex="-1" aria-hidden="true">{b.cover ? <img class="cover" src={listCover(b.cover)} data-small={b.cover} alt="" loading="lazy" /> : <div class="cover"></div>}</a>
   <div class="cbody">
     <a href={href}>
       <div class="title">{main}</div>{sub && <div class="tsub">{sub}</div>}
@@ -40,11 +41,10 @@ const byline = [credits(b.authors), b.pubn || b.publisher, String(b.year ?? '').
         ? <div class="rank"><span class="rk">#{rank}</span> · <b><span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></b> · {centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : `${ageLabel} 적합도 ${centPct}%`}</div>
         : <div class="rank"><span class="rk">#{rank}</span> · {centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : `${ageLabel} 적합도 ${centPct}%`} · <span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></div>}
     </a>
-    <div class="badges">
-      <span class="badge band">{bandBadge(b.band, labels)}</span>
+    {hasBadges && <div class="badges">
       {b.form && b.form !== '기타' ? <button type="button" class="badge tag" data-f="form" data-v={b.form} aria-pressed="false" title="이 조건으로 거르기">{b.form}</button> : b.picture && <span class="badge pic">그림책</span>}
       {topicIdx.map((i: number) => <button type="button" class="badge tag topic" data-f="topic" data-v={String(i)} aria-pressed="false" title="이 조건으로 거르기">{topicNames[i]}</button>)}
-    </div>
+    </div>}
     <a href={href} tabindex="-1" aria-hidden="true">
       <div class="bars">{barAges.map((a, i) => <i class={(a === age ? 'on ' : '') + (obs[i] ? '' : 'miss')} style={`height:${Math.max(6, Math.round(100 * prof[i] / max))}%`} title={`${a}세 ${Math.round(100 * prof[i] / max)}%`}></i>)}</div>
       <div class="axis">{barAges.map((a) => <span>{a}</span>)}</div>

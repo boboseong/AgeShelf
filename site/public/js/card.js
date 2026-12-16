@@ -54,20 +54,20 @@
     return pct >= 50 ? `<span title="${t}">${esc(ageLabel)}에 ${centLabel(pct)}</span>` : `${esc(ageLabel)} 적합도 ${pct}%`;
   }
   const loansWord = (n, ageLabel) => `<span title="${esc(ageLabel)} 대출 ${Number(n).toLocaleString()}건">${Number(n).toLocaleString()}번 빌림</span>`;
-  // 카드 배지: 최대 4개 = 주 연령 구간("주로 3~5세") + 형태 1 + 주제 2 (고른 주제가 먼저). 태그는 누르면 필터가 걸리고, 걸린 태그를 다시 누르면 풀린다.
-  // tags=false 면 누를 수 없는 표시용(검색 페이지)
-  window.AgeShelfBadges = function (band, form, pic, topicIdx, topics, active = {}, tags = true) {
+  // 카드 배지: 최대 3개 = 형태 1 + 주제 2 (고른 주제가 먼저). 나이 구간 배지는 2026-12-16 사용자 결정으로 없앰.
+  // 태그는 누르면 필터가 걸리고, 걸린 태그를 다시 누르면 풀린다. tags=false 면 누를 수 없는 표시용(검색 페이지). 배지가 하나도 없으면 빈 문자열
+  window.AgeShelfBadges = function (form, pic, topicIdx, topics, active = {}, tags = true) {
     const on = (f, v) => !!(active[f] && active[f].has(String(v)));
     const tag = (f, v, text, cls) => tags
       ? `<button type="button" class="badge tag${cls}${on(f, v) ? ' on' : ''}" data-f="${f}" data-v="${esc(v)}" aria-pressed="${on(f, v)}" title="${on(f, v) ? '필터 해제' : '이 조건으로 거르기'}">${esc(text)}</button>`
       : `<span class="badge tag${cls}">${esc(text)}</span>`;
-    const out = [`<span class="badge band">${esc(window.AgeShelfBiblio.bandBadge(band))}</span>`];
+    const out = [];
     if (form && form !== '기타') out.push(tag('form', form, form, ''));
     else if (pic) out.push('<span class="badge pic">그림책</span>');
     const tp = topicIdx.filter((c) => topics[c]);
     tp.sort((x, y) => on('topic', y) - on('topic', x));
     tp.slice(0, 2).forEach((c) => out.push(tag('topic', c, topics[c], ' topic')));
-    return `<div class="badges">${out.join('')}</div>`;
+    return out.length ? `<div class="badges">${out.join('')}</div>` : '';
   };
   // 카드 제목·저자 줄: 책 상세와 같은 규칙(src/lib/biblio.js — 서버 카드 BookCard.astro 와 같은 마크업)
   // 제목은 앞 괄호 관제를 풀고 ':' 뒤 부제를 작은 한 줄로, 저자는 "이름 역할" 꼴로 정리, 출판사는 상세처럼 정리한 이름(pn). 빈 칸은 · 없이 뺀다
@@ -99,15 +99,15 @@
     return `<div class="card">
       ${window.AgeShelfCover(b.cv, href)}
       <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div><div class="rank">${line}</div></a>
-      ${year ? yearHist(b, year, histYears) : ''}${window.AgeShelfBadges(b.band, b.fm, b.pic, tp, topics, active)}
+      ${year ? yearHist(b, year, histYears) : ''}${window.AgeShelfBadges(b.fm, b.pic, tp, topics, active)}
       <a href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a></div>${groupLinks(b, more)}</div>`;
   };
-  // 카드 표지 칸: 카드 왼쪽 세로를 꽉 채우는 칸(.cv). 표지는 자르거나 찌그러뜨리지 않고 비율 그대로 칸에 맞춰 키우고(CSS contain),
-  // 남는 자리는 같은 표지를 흐리게 깔아 채운다(.cvbg). 표지 없는 책은 빈 칸. 서버 카드 BookCard.astro 와 같은 마크업
+  // 카드 표지 칸: 카드 왼쪽 세로를 꽉 채우는 칸(.cv). 표지는 비율 그대로 칸을 꽉 채우고 넘치는 쪽(주로 좌우)을 자른다(CSS object-fit:cover).
+  // 표지 없는 책은 같은 크기의 빈 칸. 서버 카드 BookCard.astro 와 같은 마크업
   window.AgeShelfCover = function (cv, href) {
     if (!cv) return `<a class="cv" href="${href}" tabindex="-1" aria-hidden="true"><div class="cover"></div></a>`;
     const big = esc(window.AgeShelfBiblio.listCover(cv)), small = esc(cv);
-    return `<a class="cv" href="${href}" tabindex="-1" aria-hidden="true"><img class="cvbg" src="${big}" data-small="${small}" alt="" loading="lazy"><img class="cover" src="${big}" data-small="${small}" alt="" loading="lazy"></a>`;
+    return `<a class="cv" href="${href}" tabindex="-1" aria-hidden="true"><img class="cover" src="${big}" data-small="${small}" alt="" loading="lazy"></a>`;
   };
   // 큰 표지 주소가 안 열리면 원래(작은) 주소로
   document.addEventListener('error', (e) => {
