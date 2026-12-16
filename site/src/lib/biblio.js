@@ -55,3 +55,17 @@ export function bandLabel(band, labels) {
   const s = String(band || '');
   return labels && labels['1'] === '0~1세' ? s.replace(/^1세$/, '0~1세').replace(/^1~/, '0~') : s;
 }
+
+// 목록 카드 표지 주소: 카드 표지 칸(약 110px 폭, 2배 화면이면 220px)에 맞는 크기로. 책 상세(b.astro bigCover)보다 작게 — 한 화면에 여러 장이라 용량을 줄인다
+//   네이버 책 썸네일 type=m1(82px) → m200(200px, 장당 약 15KB) · 네이버 쇼핑 원본(최대 1200px) → type=w300 · 알라딘 cover(200px)는 그대로
+// 큰 주소가 안 열리면 카드의 data-small(원래 주소)로 되돌린다 (card.js 의 error 리스너)
+export function listCover(u) {
+  u = String(u || '');
+  if (/bookthumb-phinf\.pstatic\.net/.test(u)) {
+    u = u.replace(/^http:/, 'https:');
+    return /[?&]type=/.test(u) ? u.replace(/([?&])type=[^&]*/, '$1type=m200') : u + (u.includes('?') ? '&' : '?') + 'type=m200';
+  }
+  if (/shopping-phinf\.pstatic\.net/.test(u) && !/[?&]type=/.test(u)) return u + (u.includes('?') ? '&' : '?') + 'type=w300';
+  if (/image\.aladin\.co\.kr\/product\//.test(u)) return u.replace(/\/coversum\//, '/cover/').replace(/^http:/, 'https:');
+  return u;
+}
