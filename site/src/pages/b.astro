@@ -65,6 +65,17 @@ const topics: string[] = (meta as any).topics ?? [];
     .bd-num td.na { color:#b1aa9e; }
     .bd-foot { font-size:12px; color:var(--muted); margin:0; padding:0 4px; }
     .bd-foot a { color:var(--accent2); }
+    /* 읽은 책 기록 (PLAN 12) */
+    .bd-read { display:flex; flex-direction:column; gap:10px; }
+    .bd-read.on { box-shadow:0 0 0 1px var(--accent2); }
+    .rdbtn { display:flex; align-items:center; justify-content:center; gap:8px; min-height:48px; border:1px solid var(--accent2); border-radius:8px; background:#fff; color:#2c5b4c; font:inherit; font-size:15px; font-weight:600; cursor:pointer; }
+    .rdbtn:hover, .rdbtn.pend { background:#e6f1ec; }
+    .rdbtn.on { background:var(--accent2); color:#fff; }
+    .rdrow { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-left:-8px; }
+    .rdword { font-size:13px; color:var(--muted); white-space:nowrap; }
+    .rdmemo { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+    .rdmemo input { min-height:44px; padding:0 12px; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:14px; color:var(--fg); background:var(--bg); }
+    .bd-read .bd-note a { color:var(--accent2); text-decoration:underline; text-underline-offset:2px; }
     @media (max-width:560px) {
       .bd-card { padding:14px 12px; }
       .bd-head { grid-template-columns:84px minmax(0,1fr); grid-template-areas:"cover info" "sum sum"; column-gap:12px; }
@@ -148,6 +159,7 @@ const topics: string[] = (meta as any).topics ?? [];
           <div class="badges">${tagChips(b)}</div>
         </div>
       </section>
+      <section class="bd-card bd-read" id="readBox"></section>
       <section class="bd-card">
         <h3>나이별 대출 비중</h3>
         <div class="bd-bars">${bars}</div><div class="bd-axis">${axis}</div>
@@ -165,8 +177,43 @@ const topics: string[] = (meta as any).topics ?? [];
         </details>
       </section>
       <p class="bd-foot">ISBN ${esc(b.isbn13)}${b.detail ? ` · <a href="${esc(b.detail)}" target="_blank" rel="noopener">정보나루 도서 상세 ↗</a>` : ''} · <a href="${base}/about#terms">계산 방식 →</a></p>`;
+      paintRead(b);
       renderHoldings(b.libs || [], b);
     }
+    // ── 읽은 책 (PLAN 12): [읽었어요] → 별 5개 → 별을 눌러야 내 서재에 담긴다. 담긴 뒤에는 별점 고치기·한 줄 메모·빼기
+    let readPending = false, readBook = null;
+    function readDate(at) {
+      const d = new Date(at), now = new Date();
+      if (d.toDateString() === now.toDateString()) return '오늘';
+      return `${d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}년 ` : ''}${d.getMonth() + 1}월 ${d.getDate()}일에`;
+    }
+    function paintRead(b) {
+      if (b) readBook = b; else b = readBook;
+      const box = document.getElementById('readBox'); if (!box || !b) return;
+      const R = window.AgeShelfRead, rec = R.get(b.isbn13), on = !!rec || readPending;
+      box.classList.toggle('on', on);
+      box.innerHTML = `<button type="button" class="rdbtn${rec ? ' on' : readPending ? ' pend' : ''}" id="readBtn" aria-pressed="${on}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>${rec ? '읽은 책이에요' : '읽었어요'}</button>`
+        + (on ? `<div class="rdrow"><span class="stars" role="group" aria-label="별점">${window.AgeShelfStars(rec ? rec.r : 0)}</span><span class="rdword">${rec ? R.words[rec.r] : '별을 눌러 주세요'}</span></div>` : '')
+        + (rec ? `<label class="rdmemo"><span>한 줄 메모 (안 써도 돼요)</span><input id="readMemo" type="text" maxlength="200" placeholder="예: 물고기 나오는 장면을 제일 좋아함" value="${esc(rec.memo || '')}"></label>
+            <p class="bd-note" style="margin:0">${readDate(rec.at)} 읽은 책으로 담았어요 · 나이별 목록에서는 이제 보이지 않아요 · <a href="${base}/shelf">내 서재 보기</a></p>`
+          : `<p class="bd-note" style="margin:0">${readPending ? '별을 눌러야 읽은 책으로 내 서재에 담겨요.' : '읽었어요를 누르고 별점을 주면 나이별 목록에서 빠지고 내 서재에 모여요.'}</p>`);
+    }
+    root.addEventListener('click', (e) => {
+      const b = readBook, R = window.AgeShelfRead; if (!b || !e.target.closest('#readBox')) return;
+      if (e.target.closest('#readBtn')) {
+        const prev = R.get(b.isbn13);
+        if (prev) {   // 읽은 책에서 빼기 (되돌릴 수 있게)
+          const keep = { ...prev }; readPending = false; R.remove(b.isbn13);
+          window.AgeShelfReadToast('읽은 책에서 뺐어요', () => R.put(b.isbn13, keep));
+        } else { readPending = !readPending; paintRead(); }
+        return;
+      }
+      const st = e.target.closest('.star'); if (!st) return;
+      readPending = false;
+      R.set(b.isbn13, Number(st.dataset.star), { t: b.title, by: credits(b.authors), cv: b.cover || '', age: tagAgeOf(b) });
+    });
+    root.addEventListener('change', (e) => { if (e.target.id === 'readMemo' && readBook) window.AgeShelfRead.memo(readBook.isbn13, e.target.value); });
+    document.addEventListener('ageshelf:read', () => { if (document.activeElement?.id !== 'readMemo') paintRead(); });
     async function renderHoldings(codes, b) {
       const listEl = document.getElementById('holdList');
       if (!codes.length || !window.AgeShelfLib) {
