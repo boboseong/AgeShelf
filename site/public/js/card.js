@@ -97,18 +97,30 @@
       ? `#${rank} · <b>${loansWord(b.ln, ageLabel)}</b> · ${fitWord(pct, ageLabel)}`
       : `#${rank} · 추천도 <b>${Number(b.fit).toFixed(1)}</b> · ${fitWord(pct, ageLabel)} · ${loansWord(b.ln, ageLabel)}`;
     return `<div class="card">
-      <div><a href="${href}">${b.cv ? `<img class="cover" src="${esc(b.cv)}" alt="" loading="lazy">` : '<div class="cover"></div>'}</a>${window.AgeShelfActs(b.i, b.t)}</div>
+      ${window.AgeShelfCover(b.cv, href)}
       <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div><div class="rank">${line}</div></a>
       ${year ? yearHist(b, year, histYears) : ''}${window.AgeShelfBadges(b.band, b.fm, b.pic, tp, topics, active)}
       <a href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a></div>${groupLinks(b, more)}</div>`;
   };
-  // '작가당 1권'·'시리즈당 1권'으로 숨긴 책이 있으면 대표 카드에 "같은 작가 책 +N권" (누르면 그 작가·시리즈만 보기)
+  // 카드 표지 칸: 카드 왼쪽 세로를 꽉 채우는 칸(.cv). 표지는 자르거나 찌그러뜨리지 않고 비율 그대로 칸에 맞춰 키우고(CSS contain),
+  // 남는 자리는 같은 표지를 흐리게 깔아 채운다(.cvbg). 표지 없는 책은 빈 칸. 서버 카드 BookCard.astro 와 같은 마크업
+  window.AgeShelfCover = function (cv, href) {
+    if (!cv) return `<a class="cv" href="${href}" tabindex="-1" aria-hidden="true"><div class="cover"></div></a>`;
+    const big = esc(window.AgeShelfBiblio.listCover(cv)), small = esc(cv);
+    return `<a class="cv" href="${href}" tabindex="-1" aria-hidden="true"><img class="cvbg" src="${big}" data-small="${small}" alt="" loading="lazy"><img class="cover" src="${big}" data-small="${small}" alt="" loading="lazy"></a>`;
+  };
+  // 큰 표지 주소가 안 열리면 원래(작은) 주소로
+  document.addEventListener('error', (e) => {
+    const t = e.target;
+    if (t && t.tagName === 'IMG' && t.dataset.small && t.getAttribute('src') !== t.dataset.small) t.src = t.dataset.small;
+  }, true);
+  // 카드 맨 아래 줄: '작가당 1권'·'시리즈당 1권'으로 숨긴 책이 있으면 "같은 작가 책 +N권" (누르면 그 작가·시리즈만 보기),
+  // 오른쪽 끝에 작은 링크 [도서관 ↗][알라딘 ↗] (예전 표지 아래 버튼)
   function groupLinks(b, more) {
-    if (!more) return '';
     const out = [];
-    if (more.a > 0 && b.an) out.push(`<button type="button" class="grp-more" data-g="au" data-v="${esc(b.an)}" title="${esc(b.an)}의 책만 보기">같은 작가 책 +${more.a}권</button>`);
-    if (more.s > 0 && b.sn) out.push(`<button type="button" class="grp-more" data-g="ser" data-v="${esc(b.sn)}" title="“${esc(b.sn)}” 시리즈만 보기">같은 시리즈 +${more.s}권</button>`);
-    return out.length ? `<div class="grp">${out.join('')}</div>` : '';
+    if (more && more.a > 0 && b.an) out.push(`<button type="button" class="grp-more" data-g="au" data-v="${esc(b.an)}" title="${esc(b.an)}의 책만 보기">같은 작가 책 +${more.a}권</button>`);
+    if (more && more.s > 0 && b.sn) out.push(`<button type="button" class="grp-more" data-g="ser" data-v="${esc(b.sn)}" title="“${esc(b.sn)}” 시리즈만 보기">같은 시리즈 +${more.s}권</button>`);
+    return `<div class="grp">${out.join('')}${window.AgeShelfActs(b.i, b.t, undefined, true)}</div>`;
   }
   // 선택한 도서관 (localStorage). {code, name, region}
   const LIB_KEY = 'ageshelf.lib';
@@ -187,7 +199,7 @@
     clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 3500);
   };
 
-  // 표지 아래 버튼: [도서관] 필터에서 고른 도서관의 검색 결과, [알라딘] 상품 페이지(ISBN).
+  // 도서관·알라딘 버튼(상세는 표지 아래, 목록 카드는 맨 아래 줄 오른쪽): [도서관] 필터에서 고른 도서관의 검색 결과, [알라딘] 상품 페이지(ISBN).
   // held === false: 선택한 도서관 소장 목록에 없는 책(상세 페이지) → 비활성. 목록 화면은 도서관을 고르면 소장 도서만 보이므로 넘기지 않는다
   const LIB_OFF = '나이별 목록의 필터에서 도서관을 고르면 켜집니다';
   function libBtnState(held) {
@@ -202,10 +214,12 @@
     el.hidden = !window.AgeShelfLib.get();   // 도서관을 안 골랐으면 버튼을 숨긴다
     el.setAttribute('aria-disabled', st.on ? 'false' : 'true'); el.title = st.tip; el.textContent = st.on ? '도서관 ↗' : '도서관';
   }
-  window.AgeShelfActs = function (isbn, title, held) {
+  // inline: 목록 카드 맨 아래 줄 오른쪽에 붙는 작은 링크 꼴(<span class="acts links">). 상세 페이지는 표지 아래 버튼 꼴(<div class="acts">)
+  window.AgeShelfActs = function (isbn, title, held, inline) {
     const st = libBtnState(held);
-    return `<div class="acts"><button type="button" class="act" data-act="lib" data-isbn="${esc(isbn)}" data-title="${esc(title)}"${held === false ? ' data-held="0"' : ''}${window.AgeShelfLib.get() ? '' : ' hidden'} aria-disabled="${st.on ? 'false' : 'true'}" title="${esc(st.tip)}">${st.on ? '도서관 ↗' : '도서관'}</button>`
-      + `<a class="act" href="https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=${encodeURIComponent(isbn)}" target="_blank" rel="noopener" title="알라딘에서 책 정보 보기">알라딘 ↗</a></div>`;
+    const tag = inline ? 'span' : 'div';
+    return `<${tag} class="acts${inline ? ' links' : ''}"><button type="button" class="act" data-act="lib" data-isbn="${esc(isbn)}" data-title="${esc(title)}"${held === false ? ' data-held="0"' : ''}${window.AgeShelfLib.get() ? '' : ' hidden'} aria-disabled="${st.on ? 'false' : 'true'}" title="${esc(st.tip)}">${st.on ? '도서관 ↗' : '도서관'}</button>`
+      + `<a class="act" href="https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=${encodeURIComponent(isbn)}" target="_blank" rel="noopener" title="알라딘에서 책 정보 보기">알라딘 ↗</a></${tag}>`;
   };
   // 도서관 선택이 바뀌었거나 서버에서 그린 카드: 버튼 상태를 다시 칠한다
   window.AgeShelfSyncActs = function (root = document) {
