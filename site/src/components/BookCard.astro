@@ -1,6 +1,7 @@
 ---
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
+import { splitTitle, credits, bandLabel } from '../lib/biblio.js';
 const base = SITE_BASE;
 const { b, rank, age, sortBy = 'popular' } = Astro.props;   // sortBy: 'popular' 많이 빌린 책(나이 페이지 첫 화면) · 'fit' 추천 도서
 const allAges: number[] = meta.profile_ages;
@@ -24,6 +25,9 @@ const loans = Number(b.loan_count).toLocaleString();
 const more = b.more ?? { a: 0, s: 0 };
 const author: string = b.an ?? '';
 const series: string = b.sn ?? '';
+// 제목·저자·추천 연령: 책 상세·card.js 와 같은 규칙(src/lib/biblio.js), card.js AgeShelfTitle·AgeShelfByline 과 같은 마크업
+const { main, sub } = splitTitle(b.title);
+const byline = [credits(b.authors), b.pubn || b.publisher, String(b.year ?? '').trim()].filter(Boolean).join(' · ');   // 출판사는 상세처럼 정리한 이름
 ---
 <div class="card" data-isbn={b.isbn13}>
   <div>
@@ -32,14 +36,14 @@ const series: string = b.sn ?? '';
   </div>
   <div class="cbody">
     <a href={href}>
-      <div class="title">{b.title}</div>
-      <div class="meta">{b.authors} · {b.publisher} · {b.year}</div>
+      <div class="title">{main}</div>{sub && <div class="tsub">{sub}</div>}
+      <div class="meta">{byline}</div>
       {sortBy === 'popular'
         ? <div class="rank"><span class="rk">#{rank}</span> · <b><span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></b> · {centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : `${ageLabel} 적합도 ${centPct}%`}</div>
         : <div class="rank"><span class="rk">#{rank}</span> · 추천도 <b>{Number(b.fit ?? 0).toFixed(1)}</b> · {centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : `${ageLabel} 적합도 ${centPct}%`} · <span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></div>}
     </a>
     <div class="badges">
-      <span class="badge band">추천 {b.band}</span>
+      <span class="badge band">추천 {bandLabel(b.band, labels)}</span>
       {b.form && b.form !== '기타' ? <button type="button" class="badge tag" data-f="form" data-v={b.form} aria-pressed="false" title="이 조건으로 거르기">{b.form}</button> : b.picture && <span class="badge pic">그림책</span>}
       {topicIdx.map((i: number) => <button type="button" class="badge tag topic" data-f="topic" data-v={String(i)} aria-pressed="false" title="이 조건으로 거르기">{topicNames[i]}</button>)}
     </div>

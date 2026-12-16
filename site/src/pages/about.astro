@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import Limits from '../components/Limits.astro';
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
+import { splitTitle, bandLabel } from '../lib/biblio.js';
 const base = SITE_BASE;
 const m = meta as any;
 const ages: number[] = meta.ages;
@@ -116,10 +117,10 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
           <div class="axis">{barAges.map((a) => <span>{a}</span>)}</div>
         </div>
         <p>
-          예시는 「{String(ex.title).trim()}」입니다. 막대는 이 책을 빌린 아이들의 나이별 비중({barSpan})이고, 가장 높은 막대에 맞춰 그렸습니다. 주황색이 지금 보고 있는 나이({exLabel})입니다.
+          예시는 「{splitTitle(ex.title).main}」입니다. 막대는 이 책을 빌린 아이들의 나이별 비중({barSpan})이고, 가장 높은 막대에 맞춰 그렸습니다. 주황색이 지금 보고 있는 나이({exLabel})입니다.
           적합도와 추천도는 {allSpan} 대출을 모두 넣어 계산하므로, 막대에 보이지 않는 큰 아이 쪽 대출도 점수에는 들어 있습니다.
           빌린 아이들의 중앙 나이는 {Number(ex.median ?? ex.peak).toFixed(1)}세, {exLabel} 연령 적합도는 {Math.floor((ex.cent ?? 0) * 100)}%입니다.
-          카드의 "추천 {ex.band}"는 빌린 아이들 가운데 절반이 몰린 나이 구간입니다.
+          카드의 "추천 {bandLabel(ex.band, labels)}"는 빌린 아이들 가운데 절반이 몰린 나이 구간입니다.
         </p>
       </div>
     </section>

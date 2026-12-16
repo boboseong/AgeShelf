@@ -61,13 +61,22 @@
     const tag = (f, v, text, cls) => tags
       ? `<button type="button" class="badge tag${cls}${on(f, v) ? ' on' : ''}" data-f="${f}" data-v="${esc(v)}" aria-pressed="${on(f, v)}" title="${on(f, v) ? '필터 해제' : '이 조건으로 거르기'}">${esc(text)}</button>`
       : `<span class="badge tag${cls}">${esc(text)}</span>`;
-    const out = [`<span class="badge band">추천 ${esc(band)}</span>`];
+    const out = [`<span class="badge band">추천 ${esc(window.AgeShelfBiblio.bandLabel(band))}</span>`];
     if (form && form !== '기타') out.push(tag('form', form, form, ''));
     else if (pic) out.push('<span class="badge pic">그림책</span>');
     const tp = topicIdx.filter((c) => topics[c]);
     tp.sort((x, y) => on('topic', y) - on('topic', x));
     tp.slice(0, 2).forEach((c) => out.push(tag('topic', c, topics[c], ' topic')));
     return `<div class="badges">${out.join('')}</div>`;
+  };
+  // 카드 제목·저자 줄: 책 상세와 같은 규칙(src/lib/biblio.js — 서버 카드 BookCard.astro 와 같은 마크업)
+  // 제목은 앞 괄호 관제를 풀고 ':' 뒤 부제를 작은 한 줄로, 저자는 "이름 역할" 꼴로 정리, 출판사는 상세처럼 정리한 이름(pn). 빈 칸은 · 없이 뺀다
+  window.AgeShelfTitle = function (raw) {
+    const { main, sub } = window.AgeShelfBiblio.splitTitle(raw);
+    return `<div class="title">${esc(main)}</div>${sub ? `<div class="tsub">${esc(sub)}</div>` : ''}`;
+  };
+  window.AgeShelfByline = function (authors, pub, year) {
+    return [window.AgeShelfBiblio.credits(authors), pub, String(year ?? '').trim()].filter(Boolean).map(esc).join(' · ');
   };
   window.AgeShelfCard = function (b, opts) {
     const { rank, age, ageLabel, profAges, base = '', topics = [], sortBy = 'fit', more = null, year = 0, histYears = [], plYears = [], active = {} } = opts;
@@ -89,7 +98,7 @@
       : `#${rank} · 추천도 <b>${Number(b.fit).toFixed(1)}</b> · ${fitWord(pct, ageLabel)} · ${loansWord(b.ln, ageLabel)}`;
     return `<div class="card">
       <div><a href="${href}">${b.cv ? `<img class="cover" src="${esc(b.cv)}" alt="" loading="lazy">` : '<div class="cover"></div>'}</a>${window.AgeShelfActs(b.i, b.t)}</div>
-      <div class="cbody"><a href="${href}"><div class="title">${esc(b.t)}</div><div class="meta">${esc(b.au)} · ${esc(b.pu)} · ${esc(b.yr)}</div><div class="rank">${line}</div></a>
+      <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div><div class="rank">${line}</div></a>
       ${year ? yearHist(b, year, histYears) : ''}${window.AgeShelfBadges(b.band, b.fm, b.pic, tp, topics, active)}
       <a href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a></div>${groupLinks(b, more)}</div>`;
   };

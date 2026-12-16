@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
+import { splitTitle } from '../lib/biblio.js';
 const base = SITE_BASE;
 const m = meta as any;
 const ages: number[] = meta.ages;
@@ -9,17 +10,13 @@ const labels: Record<string, string> = m.labels ?? {};
 const ageData = await Promise.all(ages.map(async (a) => (await import(`../data/ages/${a}.json`)).default));
 const SHELF_N = 5;
 // 나이마다 추천 도서(고정 순서) 상위에서 표지 있는 책 5권. d.fit 은 이미 작가당·시리즈당 1권인 추천 도서 순서(나이 페이지 첫 화면은 많이 빌린 책 d.pop)
-const shortTitle = (t: string) => {
-  const full = String(t || '').trim();
-  const mm = full.match(/^[(\[][^)\]]*[)\]]\s*(.+)$/);
-  return (mm ? mm[1] : full).replace(/\s*[:=;(\[].*$/, '').trim() || full;
-};
 const shelves = ageData.map((d: any) => {
   const seen = new Set<string>(), books: any[] = [];
   for (const b of d.fit ?? []) {
     if (!b.cover || seen.has(b.sk || b.isbn13)) continue;
     seen.add(b.sk || b.isbn13);
-    books.push({ isbn: b.isbn13, title: String(b.title).trim(), short: shortTitle(b.title), cover: b.cover });
+    const { main, sub } = splitTitle(b.title);   // 표지 아래는 본제목만, 마우스를 올리면 부제까지 (책 상세·카드와 같은 규칙)
+    books.push({ isbn: b.isbn13, title: sub ? `${main}: ${sub}` : main, short: main, cover: b.cover });
     if (books.length >= SHELF_N) break;
   }
   return { age: d.age as number, n: (d.n_eligible ?? 0) as number, books };
