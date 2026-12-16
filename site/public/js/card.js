@@ -54,14 +54,14 @@
     return pct >= 50 ? `<span title="${t}">${esc(ageLabel)}에 ${centLabel(pct)}</span>` : `${esc(ageLabel)} 적합도 ${pct}%`;
   }
   const loansWord = (n, ageLabel) => `<span title="${esc(ageLabel)} 대출 ${Number(n).toLocaleString()}건">${Number(n).toLocaleString()}번 빌림</span>`;
-  // 카드 배지: 최대 4개 = 추천 연령 + 형태 1 + 주제 2 (고른 주제가 먼저). 태그는 누르면 필터가 걸리고, 걸린 태그를 다시 누르면 풀린다.
+  // 카드 배지: 최대 4개 = 주 연령 구간("주로 3~5세") + 형태 1 + 주제 2 (고른 주제가 먼저). 태그는 누르면 필터가 걸리고, 걸린 태그를 다시 누르면 풀린다.
   // tags=false 면 누를 수 없는 표시용(검색 페이지)
   window.AgeShelfBadges = function (band, form, pic, topicIdx, topics, active = {}, tags = true) {
     const on = (f, v) => !!(active[f] && active[f].has(String(v)));
     const tag = (f, v, text, cls) => tags
       ? `<button type="button" class="badge tag${cls}${on(f, v) ? ' on' : ''}" data-f="${f}" data-v="${esc(v)}" aria-pressed="${on(f, v)}" title="${on(f, v) ? '필터 해제' : '이 조건으로 거르기'}">${esc(text)}</button>`
       : `<span class="badge tag${cls}">${esc(text)}</span>`;
-    const out = [`<span class="badge band">추천 ${esc(window.AgeShelfBiblio.bandLabel(band))}</span>`];
+    const out = [`<span class="badge band">${esc(window.AgeShelfBiblio.bandBadge(band))}</span>`];
     if (form && form !== '기타') out.push(tag('form', form, form, ''));
     else if (pic) out.push('<span class="badge pic">그림책</span>');
     const tp = topicIdx.filter((c) => topics[c]);
@@ -93,9 +93,9 @@
       ? perlibLine(b, rank, ageLabel, plYears, pct)
       : sortBy === 'cent'   // 연령 적합도순: 정렬 기준인 적합도를 굵게
       ? `#${rank} · 연령 적합도 <b>${pct}%</b> · ${loansWord(b.ln, ageLabel)}`
-      : sortBy === 'popular'   // 많이 빌린 책(전체 기간): 대출 건수를 굵게
+      : sortBy === 'popular'   // 인기순(전체 기간): 대출 건수를 굵게
       ? `#${rank} · <b>${loansWord(b.ln, ageLabel)}</b> · ${fitWord(pct, ageLabel)}`
-      : `#${rank} · 추천도 <b>${Number(b.fit).toFixed(1)}</b> · ${fitWord(pct, ageLabel)} · ${loansWord(b.ln, ageLabel)}`;
+      : `#${rank} · ${fitWord(pct, ageLabel)} · ${loansWord(b.ln, ageLabel)}`;   // 인기·적합도순: 종합 점수 숫자는 카드에 싣지 않는다(상세·/about 에만)
     return `<div class="card">
       ${window.AgeShelfCover(b.cv, href)}
       <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div><div class="rank">${line}</div></a>

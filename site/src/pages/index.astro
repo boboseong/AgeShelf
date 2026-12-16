@@ -9,7 +9,8 @@ const ages: number[] = meta.ages;
 const labels: Record<string, string> = m.labels ?? {};
 const ageData = await Promise.all(ages.map(async (a) => (await import(`../data/ages/${a}.json`)).default));
 const SHELF_N = 5;
-// 나이마다 추천 도서(고정 순서) 상위에서 표지 있는 책 5권. d.fit 은 이미 작가당·시리즈당 1권인 추천 도서 순서(나이 페이지 첫 화면은 많이 빌린 책 d.pop)
+// 나이마다 인기·적합도순(고정 순서) 상위에서 표지 있는 책 5권. d.fit 은 이미 작가당·시리즈당 1권인 인기·적합도순(나이 페이지 첫 화면은 인기순 d.pop).
+// 그래서 줄 머리의 "전체 보기 →"도 그 나이 페이지의 인기·적합도순(?tab=fit)으로 연다
 const shelves = ageData.map((d: any) => {
   const seen = new Set<string>(), books: any[] = [];
   for (const b of d.fit ?? []) {
@@ -31,10 +32,10 @@ const shelves = ageData.map((d: any) => {
     </p>
   </section>
 
-  <section class="shelves" aria-label="나이별 추천 도서">
+  <section class="shelves" aria-label="나이별 인기·적합도순 상위 책">
     {shelves.map((s, k) => (
       <div class="shelf">
-        <a class="shead" href={`${base}/age/${s.age}`}>
+        <a class="shead" href={`${base}/age/${s.age}/?tab=fit`}>
           <b>{labels[String(s.age)] ?? `${s.age}세`}</b>
           <span class="n">{s.n.toLocaleString()}권</span>
           <span class="go">전체 보기 →</span>

@@ -98,8 +98,8 @@ const nBooks: number = searchMeta.n;
         el.classList.remove('pending');
       }).catch(() => {});
     }
-    // 배지는 나이 목록 카드와 같게 최대 4개(추천 연령 + 형태 + 주제 2, 고른 주제가 먼저). 카드 전체가 링크라 누를 수 없는 표시용.
-    // 추천 연령·출판년은 카드 조각에 있어 조각이 오면 채운다
+    // 배지는 나이 목록 카드와 같게 최대 4개(주 연령 구간 "주로 3~5세" + 형태 + 주제 2, 고른 주제가 먼저). 카드 전체가 링크라 누를 수 없는 표시용.
+    // 주 연령 구간·출판년은 카드 조각에 있어 조각이 오면 채운다
     function badgesHTML(b, band) {
       const tp = topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
       return window.AgeShelfBadges(band, b.fm, b.pic, tp, topics, { topic: state.topic, form: state.form }, false);

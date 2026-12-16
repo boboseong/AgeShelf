@@ -80,7 +80,7 @@ const topics: string[] = (meta as any).topics ?? [];
     const root = document.getElementById('root');
     const isbn = new URLSearchParams(location.search).get('isbn') || '';
 
-    // ── 서지 정리(제목·부제, 저자 표기, 추천 연령 첫 나이)는 목록 카드와 같은 규칙: src/lib/biblio.js (Base.astro 가 window.AgeShelfBiblio 로 연다)
+    // ── 서지 정리(제목·부제, 저자 표기, 주 연령 구간 첫 나이)는 목록 카드와 같은 규칙: src/lib/biblio.js (Base.astro 가 window.AgeShelfBiblio 로 연다)
     const { splitTitle, credits } = window.AgeShelfBiblio;
     // 표지: 작은 썸네일 주소를 큰 표지 주소로 (실패하면 원래 주소로 돌아간다)
     function bigCover(u) {
@@ -111,7 +111,7 @@ const topics: string[] = (meta as any).topics ?? [];
       const { main, sub } = splitTitle(b.title);
       document.title = `${main} · AgeShelf`;
       const cents = b.cents || [], fits = b.fits || [], obs = b.obs || [], prof = b.prof || [], loans = b.loans || [];
-      // 그 나이 추천 후보인가: export 의 elig 비트(실제 순위가 있는 나이). 예전 조각이면 문턱으로 다시 판정
+      // 그 나이 인기·적합도순 후보인가: export 의 elig 비트(실제 순위가 있는 나이). 예전 조각이면 문턱으로 다시 판정
       const elig = (i) => b.elig != null ? ((b.elig >> i) & 1) === 1 : (obs[i] && (cents[i] ?? 0) >= centMin && loans[i] >= minLoans);
       // 가장 잘 맞는 나이: 비중(막대)이 가장 큰 나이 ~ 적합도가 가장 큰 나이 (같으면 한 칸). 1~13세 전체에서 찾는다
       const argmax = (arr) => arr.reduce((bi, v, i) => (obs[i] && (bi < 0 || v > arr[bi]) ? i : bi), -1);
@@ -160,8 +160,8 @@ const topics: string[] = (meta as any).topics ?? [];
       </section>
       <section class="bd-card">
         <details class="bd-num"><summary>나이별 숫자 보기</summary>
-          <table><thead><tr><th>나이</th><th>대출</th><th>적합도</th><th>추천도</th></tr></thead><tbody>${rows}</tbody></table>
-          <p class="bd-note">대출은 실제 건수이고, 막대는 나이마다 회원 수가 다른 것을 보정한 비중이라 가장 높은 나이가 다를 수 있습니다. 추천도 –는 그 나이 추천 목록에 들지 않는다는 뜻입니다.</p>
+          <table><thead><tr><th>나이</th><th>대출</th><th>적합도</th><th>종합 점수</th></tr></thead><tbody>${rows}</tbody></table>
+          <p class="bd-note">대출은 실제 건수이고, 막대는 나이마다 회원 수가 다른 것을 보정한 비중이라 가장 높은 나이가 다를 수 있습니다. 종합 점수 –는 그 나이 인기·적합도순 목록의 후보가 아니라는 뜻입니다.</p>
         </details>
       </section>
       <p class="bd-foot">ISBN ${esc(b.isbn13)}${b.detail ? ` · <a href="${esc(b.detail)}" target="_blank" rel="noopener">정보나루 도서 상세 ↗</a>` : ''} · <a href="${base}/about#terms">계산 방식 →</a></p>`;
