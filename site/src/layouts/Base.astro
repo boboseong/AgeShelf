@@ -136,13 +136,16 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     #pubSelect { padding:5px 8px; border:1px solid var(--line); border-radius:8px; font-size:12px; max-width:260px; }
     /* ── 읽은 책 (PLAN 12) ── 카드 표지 위 [✓ 읽었어요] 버튼, 별점 덮개, 알림 띠, 머리글 '내 서재' */
     .card { position:relative; }
-    /* 평소에는 연한 체크만(글자는 접어 둠), 마우스가 카드에 오면 [✓ 읽었어요]로 펼쳐진다 (2026-12-16 사용자 결정). 읽은 책(.on)·예시(.show)는 늘 펼친 꼴 */
-    .rd { position:absolute; top:7px; left:7px; z-index:1; display:inline-flex; align-items:center; height:26px; min-width:26px; justify-content:center; padding:0 6px; border:0; border-radius:999px; background:rgba(255,255,255,.72); color:#8a857b; font:inherit; font-size:12px; font-weight:600; line-height:1; white-space:nowrap; box-shadow:0 1px 2px rgba(0,0,0,.14); cursor:pointer; transition:background .15s ease, color .15s ease, box-shadow .15s ease; }
+    /* 터치 화면은 연한 체크만(글자는 접어 둠), 마우스 화면은 아래 hover 규칙대로 카드에 마우스가 올 때만 [✓ 읽었어요]가 뜬다. 읽은 책(.on)·예시(.show)는 늘 펼친 꼴 */
+    .rd { position:absolute; top:7px; left:7px; z-index:1; display:inline-flex; align-items:center; height:26px; min-width:26px; justify-content:center; padding:0 6px; border:0; border-radius:999px; background:rgba(255,255,255,.72); color:#8a857b; font:inherit; font-size:12px; font-weight:600; line-height:1; white-space:nowrap; box-shadow:0 1px 2px rgba(0,0,0,.14); cursor:pointer; transition:background .15s ease, color .15s ease, box-shadow .15s ease, opacity .15s ease; }
     .rd::after { content:''; position:absolute; inset:-9px; }   /* 누르는 넓이 44px */
     .rd span { max-width:0; margin-left:0; opacity:0; overflow:hidden; transition:max-width .18s ease, opacity .15s ease, margin-left .18s ease; }
     .rd.on, .rd.show, .rd:focus-visible, .card.rating > .rd { background:#fff; color:#2c5b4c; box-shadow:0 1px 4px rgba(0,0,0,.3); }
     .rd.on span, .rd.show span, .rd:focus-visible span, .card.rating > .rd span { max-width:90px; margin-left:3px; opacity:1; }
     @media (hover:hover) {
+      /* 마우스가 있는 화면: 버튼은 평소에 아예 안 보이고 카드에 마우스가 들어오면 뜬다 (2026-12-16 사용자 결정). 터치 화면은 누를 곳이 있어야 해서 연한 체크를 남긴다 */
+      .rd:not(.on):not(.show) { opacity:0; }
+      .card:hover > .rd, .rd:focus-visible, .card.rating > .rd { opacity:1 !important; }
       .card:hover > .rd { background:#fff; color:#2c5b4c; box-shadow:0 1px 4px rgba(0,0,0,.3); }
       .card:hover > .rd span { max-width:90px; margin-left:3px; opacity:1; }
       .rd:hover { background:#e6f1ec !important; }
