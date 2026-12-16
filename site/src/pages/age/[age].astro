@@ -31,19 +31,19 @@ for (const row of facets.kdc2 as any[]) { const g = String(row[0])[0] ?? ''; (gr
 const groupName = (g: string) => kdc1Names[g] ?? groups[g]?.[0]?.[2] ?? '기타';
 const groupOrder = Object.keys(groups).sort((x, y) => (groups[y].reduce((s: number, r: any) => s + r[3], 0)) - (groups[x].reduce((s: number, r: any) => s + r[3], 0)));
 const forms = (facets.form as any[]).filter((r) => r[0] !== '기타');
-// 탭 버튼 줄 아래 한 줄 설명 (많이 빌린 책은 없음 — 연도를 고르면 목록 위 줄에 기간·하한이 나온다). 첫 화면은 많이 빌린 책
-const josa = (w: string) => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '이' : '가'; };
+// 탭 버튼 줄 아래 한 줄 설명 (인기순은 없음 — 연도를 고르면 목록 위 줄에 기간·하한이 나온다). 첫 화면은 인기순.
+// 도서관당 대출순의 조건(연령 적합도 하한·소장 하한)은 /about 에만
 const tabDesc: Record<string, string> = {
-  fit: `${label}${josa(label)} 많이 빌렸고, 빌린 아이들 나이가 ${label} 근처에 몰린 책부터 보여 줍니다.`,
+  fit: `${label}에 많이 빌리면서, 빌린 아이들 나이도 ${label}에 가까운 책이 위로 옵니다.`,
   cent: `빌린 아이들 나이가 ${label}에 가장 가까운 책부터 보여 줍니다. 대출이 적은 책도 앞에 올 수 있습니다.`,
-  perlib: `그 책을 가진 도서관 한 곳에서 ${label}${josa(label)} 얼마나 자주 빌렸는지로 줄 세웁니다. 덜 알려졌지만 있는 곳에서는 자주 빌려 가는 책이 올라옵니다.`,
+  perlib: `책을 가진 도서관 한 곳당 최근 ${perlib?.years?.length ?? 3}년 대출이 많은 순서입니다. 널리 비치되지 않았어도 있는 곳에서는 자주 빌려 가는 책이 위로 옵니다.`,
 };
 ---
 <Base title={`${label} 인기 도서`}>
   <h2>{label}</h2>
   {age === 1 && <div class="notice">0세 카드 대출은 생년이 없는 학급·기관 단체대출이 대부분이라 순위에서 제외했습니다. 이 페이지는 1세(12~23개월) 카드 대출을 기준으로 하며, 상위권은 대부분 0세부터 보는 아기 그림책입니다.</div>}
   <p class="sub">
-    {label} 아이들이 전국 공공도서관에서 많이 빌린 책입니다. 아래 탭에서 나이에 맞는 정도까지 따진 추천 도서 등으로 목록 기준을 바꿀 수 있습니다.
+    {label} 아이들이 전국 공공도서관에서 많이 빌린 책입니다. 아래 탭에서 이 나이에 잘 맞는지도 함께 따진 순서 등으로 바꿔 볼 수 있습니다.
     <a class="calc" href={`${base}/about#calc`}>순위 계산 방식 ▸</a>
   </p>
 
@@ -94,10 +94,10 @@ const tabDesc: Record<string, string> = {
   </details>
 
   <div class="tabs agetabs">
-    <button class="on" data-tab="popular">많이 빌린 책</button>
-    <button data-tab="fit">추천 도서</button>
+    <button class="on" data-tab="popular">인기순</button>
+    <button data-tab="fit">인기·적합도순</button>
     <button data-tab="cent">연령 적합도순</button>
-    {perlib && <button data-tab="perlib">도서관당 대출</button>}
+    {perlib && <button data-tab="perlib">도서관당 대출순</button>}
   </div>
   <p class="tabdesc" id="tabDesc" hidden></p>
   {years.length > 0 && <div id="yearBar" class="fchips" style="margin:0 0 10px">
@@ -149,7 +149,7 @@ const tabDesc: Record<string, string> = {
     if (params.get('one')) { state.one.clear(); params.get('one').split(',').filter((v) => v === 'a' || v === 's').forEach((v) => state.one.add(v)); }
     state.au = params.get('au') || ''; state.ser = params.get('ser') || '';
     if (CE_STEPS.includes(Number(params.get('ce')))) state.ce = Number(params.get('ce'));
-    // 탭: 주소에 tab 이 없으면 많이 빌린 책(2026-12-16부터 기본). 추천 도서는 tab=fit. 예전 tab=popular·cent·perlib 주소도 그대로 열린다.
+    // 탭: 주소에 tab 이 없으면 인기순(2026-12-16부터 기본). 인기·적합도순은 tab=fit. 예전 tab=popular·cent·perlib 주소도 그대로 열린다.
     // 예전 noisy(다른 나이 책도 보기) 토글은 없어졌다. 관련 파라미터가 있어도 무시한다
     if (['fit', 'cent', 'popular'].includes(params.get('tab')) || (perlib && params.get('tab') === 'perlib')) state.tab = params.get('tab');
     if (state.tab === 'perlib' && params.get('g') === 'set') state.g = 'set';
@@ -207,7 +207,7 @@ const tabDesc: Record<string, string> = {
       document.querySelectorAll('.chip[data-one]').forEach((c) => c.classList.toggle('on', state.one.has(c.dataset.one)));
       document.querySelectorAll('.chip[data-ce]').forEach((c) => {
         c.classList.toggle('on', Number(c.dataset.ce) === state.ce);
-        // 추천 도서·연령 적합도순은 원래 적합도 30% 이상만 실어 "30%+" 는 아무것도 거르지 않는다
+        // 인기·적합도순·연령 적합도순은 원래 적합도 30% 이상만 실어 "30%+" 는 아무것도 거르지 않는다
         c.hidden = Number(c.dataset.ce) === 30 && (state.tab === 'fit' || state.tab === 'cent') && state.ce !== 30;
       });
       document.querySelectorAll('.chip[data-kg]').forEach((c) => {
@@ -299,7 +299,7 @@ const tabDesc: Record<string, string> = {
       }
       else {
         rows = rows.filter((b) => b.elig);
-        // 연령 적합도순: 카드에 보이는 적합도 %(내림) 기준, 같으면 추천도순. 추천 도서는 추천도순 그대로(고정 순서)
+        // 연령 적합도순: 카드에 보이는 적합도 %(내림) 기준, 같으면 종합 점수순. 인기·적합도순은 종합 점수순 그대로(고정 순서)
         if (state.tab === 'cent') rows.sort((x, y) => Math.floor(y.ce * 100) - Math.floor(x.ce * 100) || y.fit - x.fit);
         else rows.sort((x, y) => y.fit - x.fit);
       }
