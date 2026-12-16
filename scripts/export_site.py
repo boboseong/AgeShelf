@@ -272,7 +272,8 @@ def write_age_index(a: int, ranks_a: pd.DataFrame, books: pd.DataFrame, extra: s
             pub_names.append([pn, disp])
         form = str(b.get("form", "") or "")
         rows.append([
-            x.isbn13, (b.bookname or "").strip(), (b.authors or "")[:30], pubs[pn], str(b.publication_year or ""),
+            # 저자는 자르지 않는다: 카드가 책 상세와 같은 규칙(src/lib/biblio.js credits)으로 정리하므로 같은 원문이 필요
+            x.isbn13, (b.bookname or "").strip(), (b.authors or "").strip(), pubs[pn], str(b.publication_year or ""),
             cover_pack(b.bookImageURL), b.band, round(float(b.get("median_age", b.peak_age)), 1),
             SHAPE_CODE.get(str(b.get("shape", "")), 0), 1 if bool(b.is_picture) else 0, str(b.get("kdc2", "") or ""),
             FORMS.index(form) if form in FORMS else 4, flag_bits(b),
@@ -391,7 +392,7 @@ def write_search(books: pd.DataFrame) -> int:
                           i ISBN(앞 행과의 차, 숫자가 아닌 ISBN 은 문자열 그대로), t 제목, a 저자(author_short), p 출판사 번호(pubs),
                           c 총 대출, k kdc2, f 형태 번호(forms), g 성격 비트, o 주제 비트, x 그림책 (+ bands: 카드 조각 b 의 이름표)
       search/card/{k}.json 행 k*SEARCH_CHUNK 부터 SEARCH_CHUNK 행: cv 표지(cover_short), pf 비중 10자(prof_q), y 출판년(0 = 없음),
-                          b 추천 연령 번호(bands) — 표시에만 쓰는 값이라 화면에 보이는 결과의 조각만 받는다 (제목 색인 gzip 2MB 이하 유지)
+                          b 추천 연령 번호(bands), au 저자 원문(카드가 biblio.js credits 로 정리해 보인다) — 표시에만 쓰는 값이라 화면에 보이는 결과의 조각만 받는다 (제목 색인 gzip 2MB 이하 유지)
       search/kw.json      r 키워드가 있는 행 번호(앞 값과의 차), kw 키워드 문자열(공백 구분, 가중치 순)
     반환: 수록 도서 수."""
     out = PUB / "search"
@@ -406,7 +407,7 @@ def write_search(books: pd.DataFrame) -> int:
     pubs: dict[str, int] = {}
     bands: dict[str, int] = {}
     cols: dict[str, list] = {k: [] for k in "itapckfgox"}
-    kw_r, kw_w, cv, pf, ys, bs = [], [], [], [], [], []
+    kw_r, kw_w, cv, pf, ys, bs, au = [], [], [], [], [], [], []
     prev, prev_kw = 0, 0
     for n_, b in enumerate(rows.itertuples()):
         row = rows.loc[b.isbn13]
@@ -431,6 +432,7 @@ def write_search(books: pd.DataFrame) -> int:
         cols["o"].append(int(row.get("topic_bits", 0) or 0))
         cols["x"].append(1 if bool(b.is_picture) else 0)
         cv.append(cover_short(b.bookImageURL))
+        au.append(str(b.authors or "").strip())
         pf.append(prof_q(row))
         kw = " ".join(w for w, _ in (json.loads(row["kw"]) if row.get("kw", "") else []))
         if kw:
@@ -445,7 +447,8 @@ def write_search(books: pd.DataFrame) -> int:
     t_size = dump(out / "title.json", {"n": n, "chunk": SEARCH_CHUNK, "cover_prefix": COVER_PREFIX, "forms": FORMS,
                                        "pubs": list(pubs), "bands": list(bands), **cols})
     c_size = sum(dump(out / "card" / f"{k}.json", {"cv": cv[s:s + SEARCH_CHUNK], "pf": pf[s:s + SEARCH_CHUNK],
-                                                                 "y": ys[s:s + SEARCH_CHUNK], "b": bs[s:s + SEARCH_CHUNK]})
+                                                                 "y": ys[s:s + SEARCH_CHUNK], "b": bs[s:s + SEARCH_CHUNK],
+                                                                 "au": au[s:s + SEARCH_CHUNK]})
                  for k, s in enumerate(range(0, n, SEARCH_CHUNK)))
     k_size = dump(out / "kw.json", {"r": kw_r, "kw": kw_w})
     print(f"검색 색인: {n:,}권 · 제목 {t_size / 1e6:.1f} MB · 카드 {(n + SEARCH_CHUNK - 1) // SEARCH_CHUNK}조각 {c_size / 1e6:.1f} MB · "

@@ -92,7 +92,8 @@ const nBooks: number = searchMeta.n;
         const box = el.querySelector('.cvbox');
         if (box) box.innerHTML = cv ? `<img class="cover" src="${esc(cv)}" alt="" loading="lazy">` : '<div class="cover"></div>';
         const bars = el.querySelector('.bars'); if (bars) bars.innerHTML = barsHTML(c.pf[j]);
-        const b = rows[r], yr = el.querySelector('.yr'); if (yr && c.y[j]) yr.textContent = ` · ${c.y[j]}`;
+        // 저자 줄: 조각의 저자 원문을 책 상세·나이 목록 카드와 같은 규칙으로(card.js AgeShelfByline). 조각이 오기 전엔 제목 색인의 짧은 저자
+        const b = rows[r], me = el.querySelector('.meta'); if (me && b) me.innerHTML = window.AgeShelfByline(c.au ? c.au[j] : b.authors, b.pub, c.y[j] || '');
         const bd = el.querySelector('.bdg'); if (bd && b) bd.outerHTML = badgesHTML(b, T.bands[c.b[j]] || '');
         el.classList.remove('pending');
       }).catch(() => {});
@@ -110,8 +111,8 @@ const nBooks: number = searchMeta.n;
       // 나이 페이지 카드와 같은 틀: 표지 · 제목 · 저자·출판사 · 짧은 지표 · 배지 · 막대 (표지·막대는 조각이 오면 채운다)
       return `<a class="card pending" href="${href}" data-r="${b.r}">
         <div class="cvbox"><div class="cover"></div></div>
-        <div class="cbody"><div class="title">${esc(b.title)}</div>
-        <div class="meta">${esc(b.authors)} · ${esc(b.pub)}<span class="yr"></span></div>
+        <div class="cbody">${window.AgeShelfTitle(b.title)}
+        <div class="meta">${window.AgeShelfByline(b.authors, b.pub, '')}</div>
         <div class="rank"><span>총 ${b.total.toLocaleString()}번 빌림</span>${kwHit.length ? ` · <i style="font-style:normal;color:var(--accent2)">키워드 일치: ${esc(kwHit.join(', '))}</i>` : ''}</div>
         <div class="badges bdg"></div>
         <div class="bars"></div><div class="axis">${axis}</div></div></a>`;
