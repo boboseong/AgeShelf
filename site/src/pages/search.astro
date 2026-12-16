@@ -94,15 +94,14 @@ const nBooks: number = searchMeta.n;
         const bars = el.querySelector('.bars'); if (bars) bars.innerHTML = barsHTML(c.pf[j]);
         // 저자 줄: 조각의 저자 원문을 책 상세·나이 목록 카드와 같은 규칙으로(card.js AgeShelfByline). 조각이 오기 전엔 제목 색인의 짧은 저자
         const b = rows[r], me = el.querySelector('.meta'); if (me && b) me.innerHTML = window.AgeShelfByline(c.au ? c.au[j] : b.authors, b.pub, c.y[j] || '');
-        const bd = el.querySelector('.bdg'); if (bd && b) bd.outerHTML = badgesHTML(b, T.bands[c.b[j]] || '');
+        const bd = el.querySelector('.bdg'); if (bd && b) bd.outerHTML = badgesHTML(b);
         el.classList.remove('pending');
       }).catch(() => {});
     }
-    // 배지는 나이 목록 카드와 같게 최대 4개(주 연령 구간 "주로 3~5세" + 형태 + 주제 2, 고른 주제가 먼저). 카드 전체가 링크라 누를 수 없는 표시용.
-    // 주 연령 구간·출판년은 카드 조각에 있어 조각이 오면 채운다
-    function badgesHTML(b, band) {
+    // 배지는 나이 목록 카드와 같게 최대 3개(형태 + 주제 2, 고른 주제가 먼저). 카드 전체가 링크라 누를 수 없는 표시용. 조각이 오면 채운다
+    function badgesHTML(b) {
       const tp = topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
-      return window.AgeShelfBadges(band, b.fm, b.pic, tp, topics, { topic: state.topic, form: state.form }, false);
+      return window.AgeShelfBadges(b.fm, b.pic, tp, topics, { topic: state.topic, form: state.form }, false);
     }
     function card(b, q) {
       const axis = profAges.map((a) => `<span>${a}</span>`).join('');
