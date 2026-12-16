@@ -24,7 +24,7 @@ const firstAge: number = (meta.ages as number[])[0];
   <div style="text-align:center;margin:12px 0"><button class="chip" id="shMore" type="button" hidden>더 보기</button></div>
   <div id="shEmpty" class="sh-empty" hidden>
     <p><b>아직 읽은 책이 없어요.</b></p>
-    <p>나이별 목록에서 표지 위의 <span class="rd" style="position:static;vertical-align:middle"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>읽었어요</span></span> 를 누르고 별점을 주면, 그 책은 목록에서 빠지고 여기에 모여요.</p>
+    <p>나이별 목록에서 표지 위의 체크 표시 <span class="rd show" style="position:static;vertical-align:middle"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>읽었어요</span></span> 를 누르고 별점을 주면, 그 책은 목록에서 빠지고 여기에 모여요.</p>
     <p><a class="chip" href={`${base}/age/${firstAge}`}>나이별 목록 보러 가기</a></p>
   </div>
   <div class="sh-backup">
