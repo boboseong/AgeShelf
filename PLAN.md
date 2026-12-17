@@ -765,3 +765,35 @@ cd site && npm run build                           # 5. 정적 사이트 빌드 
 
 ### 12-4. 나중에 볼 것
 - 아이가 둘 이상일 때 아이별 서재, 기기 사이 동기화(로그인 필요), 검색 결과에서 바로 체크.
+
+## 13. 로그인 · 기기 간 서재 동기화 (2026-12-17 사용자 결정: Firebase Auth + Firestore, 무료로 가능하면)
+
+**목적**: 12의 '내 서재'(읽은 책·별점·메모)를 휴대폰과 PC에서 같이 보려고 로그인을 붙인다. 사이트는 GitHub Pages 정적 사이트라 자체 서버 없이 Firebase 를 쓴다.
+
+### 13-1. 사용자 결정 (2026-12-17)
+- 세 안(Supabase · Firebase · 로그인 없는 동기화 코드) 중 **2번 Firebase Auth + Firestore**, 조건은 "무료로 가능하면".
+- 무료 확인(2026-12-17, firebase.google.com/pricing): Spark(무료, 카드 등록 없음) 요금제에서 Authentication 은 월 5만 명(MAU)까지 무료(전화 SMS 로그인만 유료), Cloud Firestore 는 저장 1GiB·읽기 하루 5만·쓰기 하루 2만·삭제 하루 2만까지 무료. 이 사이트는 사람당 문서 하나(수십~수백 KB)라 가족 규모로는 한참 남는다. 한도를 넘으면 유료로 넘어가는 게 아니라 그날 요청이 막힌다(Spark 는 결제 수단이 없음).
+- 로그인 수단은 **Google 하나**로 시작(카카오는 Firebase 에서 OIDC 공급자로 붙여야 하는데 무료 한도가 월 50명이고 카카오 개발자 앱 설정도 필요해서 뺌).
+
+### 13-2. 동작
+- **로그인하지 않으면 지금과 똑같다**(이 기기 localStorage `ageshelf.read`). 설정(`site/src/firebase.config.ts`)이 비어 있으면 로그인 칸 자체가 안 보인다.
+- 로그인 버튼은 **내 서재 페이지 위쪽** 한 곳: "휴대폰과 컴퓨터에서 같은 서재 보기 · [G Google로 로그인]". 로그인하면 같은 자리가 "프로필 · ✓ 모든 기기와 같은 서재예요 · 이메일 · 로그아웃"으로 바뀌고, 아래 백업 안내 문구도 계정 저장 문구로 바뀐다.
+- 이 기기에서 이 계정으로 **처음 로그인하면 합친다**: 계정에 없는 책, 또는 이 기기 쪽이 더 나중에 읽은(at 이 큰) 책을 계정에 올리고, 계정에만 있는 책은 받아 온다.
+- 그 뒤로는 계정 문서를 실시간으로 받아 이 기기 기록을 그 사본으로 두고, 이 기기에서 바뀐 책(별점·메모·빼기·되돌리기·파일 불러오기)만 그때그때 올린다. 인터넷이 끊겨 못 올린 것은 `ageshelf.sync.dirty` 에 남겨 두었다가 다음에 올린다.
+- **로그아웃하면** 남은 것을 올린 뒤 이 기기의 사본을 비운다("읽은 책은 계정에 그대로 있어요"). 같은 기기에서 다른 계정 기록이 섞이지 않게.
+- Firebase SDK(gzip 약 180KB)는 **로그인한 적이 있는 기기이거나 내 서재 페이지에서만** 나눠 불러온다. 다른 페이지·로그인 안 한 사람은 받지 않는다.
+
+### 13-3. 저장 꼴
+- Firestore 문서 `shelves/{uid}` = `{ books: { isbn: 12-2 와 같은 기록 }, upd: 서버 시각 }`. 문서 하나 한도 1MiB → 한 권 약 300B 로 3,000권 넘게 들어간다.
+- 보안 규칙: 저장소 맨 위 `firestore.rules` (본인 uid 문서만 읽고 쓰기, 필드는 books·upd 만).
+- 코드: `site/src/lib/sync.ts`(가벼운 시작부, `window.AgeShelfAuth`, `ageshelf:auth` 이벤트), `site/src/lib/firebase-sync.ts`(로그인·합치기·실시간 받기·올리기). card.js 의 `ageshelf:read` 이벤트는 이제 `detail.changed`(이 기기에서 바뀐 ISBN)를 싣고, 계정 사본으로 덮을 때 쓰는 `AgeShelfRead.mirror()` 가 생겼다.
+
+### 13-4. 사용자가 할 일 (Firebase 계정이 필요한 단계)
+1. console.firebase.google.com → 프로젝트 추가(이름 예: ageshelf). Google 애널리틱스는 꺼도 된다. 요금제는 기본 Spark(무료) 그대로.
+2. 빌드 → Authentication → 시작하기 → 로그인 방법에서 **Google** 사용 설정(지원 이메일 선택) → 저장.
+3. Authentication → 설정 → **승인된 도메인**에 `boboseong.github.io` 추가(localhost 는 기본으로 들어 있음).
+4. 빌드 → Firestore Database → 데이터베이스 만들기 → 위치 `asia-northeast3 (서울)` → 프로덕션 모드 → 만든 뒤 **규칙** 탭에 `firestore.rules` 내용을 붙여 넣고 게시.
+5. 프로젝트 설정(톱니) → 일반 → 내 앱 → 웹(</>) 앱 추가(호스팅 체크 안 함) → 나오는 `firebaseConfig` 값(apiKey·authDomain·projectId·appId 등)을 `site/src/firebase.config.ts` 에 넣는다(공개돼도 되는 값). 넣으면 그때부터 로그인 칸이 보인다.
+
+### 13-5. 나중에 볼 것
+- 카카오·네이버 로그인, 아이별 서재(12-4), 머리글에 로그인 표시.
