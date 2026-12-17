@@ -112,7 +112,7 @@ const nBooks: number = searchMeta.n;
         <div class="cvbox"><div class="cover"></div></div>
         <div class="cbody">${window.AgeShelfTitle(b.title)}
         <div class="meta">${window.AgeShelfByline(b.authors, b.pub, '')}</div>
-        <div class="rank"><span>총 ${b.total.toLocaleString()}번 빌림</span>${kwHit.length ? ` · <i style="font-style:normal;color:var(--accent2)">키워드 일치: ${esc(kwHit.join(', '))}</i>` : ''}</div>
+        <div class="rank">${window.AgeShelfRead.rating(b.isbn) ? `<span class="rdmark">읽은 책 ★${window.AgeShelfRead.rating(b.isbn)}</span> · ` : ''}<span>총 ${b.total.toLocaleString()}번 빌림</span>${kwHit.length ? ` · <i style="font-style:normal;color:var(--accent2)">키워드 일치: ${esc(kwHit.join(', '))}</i>` : ''}</div>
         <div class="badges bdg"></div>
         <div class="bars"></div><div class="axis">${axis}</div></div></a>`;
     }
