@@ -8,38 +8,43 @@ const base = SITE_BASE;
 const firstAge: number = (meta.ages as number[])[0];
 ---
 <Base title="내 서재">
-  <h2>내 서재</h2>
-  <div class="sub">읽었다고 표시한 책이 여기 모여요</div>
-  <!-- 로그인 동기화 (PLAN 13): 설정(src/firebase.config.ts)이 있을 때만 보인다 -->
-  <section id="acct" class="acct" hidden aria-live="polite">
-    <div class="acct-out">
-      <span class="acct-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="13" height="10" rx="1.5"/><path d="M6 18h6M9 14v4"/><rect x="15.5" y="9" width="6" height="11" rx="1.5"/><path d="M18 17.5h1"/></svg></span>
-      <div class="acct-tx"><b>휴대폰과 컴퓨터에서 같은 서재 보기</b><span>로그인하면 읽은 책이 계정에 저장돼요. 지금 이 기기에 있는 기록도 함께 옮겨져요.</span></div>
-      <button type="button" class="gbtn" id="acctIn"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.2-.1-2.4-.4-3.5z"/></svg><span>Google로 로그인</span></button>
-    </div>
-    <div class="acct-in">
-      <span class="av" id="acctAv" aria-hidden="true"></span>
-      <div class="acct-tx"><b id="acctName"></b><span id="acctSt"></span></div>
-      <button type="button" class="acct-lo" id="acctOut">로그아웃</button>
-    </div>
-    <p class="acct-msg" id="acctMsg" hidden></p>
-  </section>
+  <!-- 머리: 왼쪽 제목·한 줄 설명, 오른쪽 계정(로그인 동기화 PLAN 13 — 설정 src/firebase.config.ts 가 있을 때만 보인다) -->
+  <div class="sh-head">
+    <h2>내 서재</h2>
+    <section id="acct" class="acct" hidden aria-live="polite">
+      <div class="acct-out">
+        <button type="button" class="gbtn" id="acctIn"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.2-.1-2.4-.4-3.5z"/></svg><span>Google로 로그인</span></button>
+      </div>
+      <div class="acct-in">
+        <span class="av" id="acctAv" aria-hidden="true"></span>
+        <div class="acct-tx"><b id="acctName"></b><span id="acctSt"></span></div>
+        <button type="button" class="acct-lo" id="acctOut">로그아웃</button>
+      </div>
+      <p class="acct-msg" id="acctMsg" hidden></p>
+    </section>
+    <p class="sub" id="shSub">읽었다고 표시한 책이 여기 모여요</p>
+  </div>
   <div id="shStats" class="sh-stats" hidden>
-    <div><b id="stAll">0</b><span>지금까지 읽은 책</span></div>
-    <div><b id="stMonth">0</b><span>이번 달</span></div>
-    <div><b id="stFive" class="five">0</b><span>별 다섯 개</span></div>
+    <div class="st"><span>읽은 책</span><b id="stAll">0</b></div>
+    <div class="st"><span>이번 달</span><b id="stMonth">0</b></div>
+    <div class="st"><span>별 다섯 개</span><b id="stFive" class="five">0</b></div>
+    <div class="st dist"><span>별점별 권수</span><div class="bars" id="stDist" role="img"></div><div class="axis" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div></div>
   </div>
-  <div id="shSorts" class="fchips" style="margin:14px 0" hidden>
-    <button class="chip on" type="button" data-sort="recent">최근 읽은 순</button>
-    <button class="chip" type="button" data-sort="stars">별점 높은 순</button>
-    <button class="chip" type="button" data-sort="five">별 다섯 개만</button>
+  <div id="shSorts" class="tabs agetabs" hidden>
+    <button type="button" class="on" data-sort="recent">최근 읽은 순</button>
+    <button type="button" data-sort="stars">별점 높은 순</button>
+    <button type="button" data-sort="five">별 다섯 개만</button>
   </div>
-  <div id="shList" class="sh-list" hidden></div>
-  <div style="text-align:center;margin:12px 0"><button class="chip" id="shMore" type="button" hidden>더 보기</button></div>
+  <div id="shList" class="grid sh-list" hidden></div>
+  <div class="sh-more"><button class="chip" id="shMore" type="button" hidden>더 보기</button></div>
   <div id="shEmpty" class="sh-empty" hidden>
-    <p><b>아직 읽은 책이 없어요.</b></p>
-    <p>나이별 목록에서 표지 위의 체크 표시 <span class="rd show" style="position:static;vertical-align:middle"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>읽었어요</span></span> 를 누르고 별점을 주면, 그 책은 목록에서 빠지고 여기에 모여요.</p>
-    <p><a class="chip" href={`${base}/age/${firstAge}`}>나이별 목록 보러 가기</a></p>
+    <b class="sh-empty-t">아직 읽은 책이 없어요</b>
+    <ol class="sh-how">
+      <li><span class="demo"><span class="rd show" style="position:static"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>읽었어요</span></span></span><span>나이별 목록에서 읽은 책에 <b>읽었어요</b>를 눌러요</span></li>
+      <li><span class="demo stars5"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z"/></svg><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z"/></svg><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z"/></svg><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z"/></svg><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z"/></svg></span><span>아이가 얼마나 좋아했는지 <b>별점</b>을 줘요</span></li>
+      <li><span class="demo"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M9 19V5M14 19V8M19.5 19l-3-11M3 20h18"/></svg></span><span>그 책은 목록에서 빠지고 <b>내 서재</b>에 모여요</span></li>
+    </ol>
+    <a class="sh-go" href={`${base}/age/${firstAge}`}>나이별 목록 보러 가기</a>
   </div>
   <div class="sh-backup">
     <p id="shBackupTx">기록은 이 기기의 이 브라우저에만 저장돼요. 기기를 바꾸거나 브라우저 기록을 지우기 전에 파일로 받아 두세요.</p>
@@ -57,21 +62,21 @@ const firstAge: number = (meta.ages as number[])[0];
     let sort = 'recent', shown = PAGE;
     function when(at) {
       const d = new Date(at), now = new Date();
-      if (d.toDateString() === now.toDateString()) return '오늘 읽음';
-      return `${d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}년 ` : ''}${d.getMonth() + 1}월 ${d.getDate()}일`;
+      if (d.toDateString() === now.toDateString()) return '오늘';
+      return d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.` : `${d.getMonth() + 1}월 ${d.getDate()}일`;
     }
     function row([isbn, x]) {
       const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
       const cv = x.cv ? `<img class="cover" src="${esc(window.AgeShelfBiblio.listCover(x.cv))}" data-small="${esc(x.cv)}" alt="" loading="lazy">` : '<div class="cover"></div>';
-      return `<div class="sh-row" data-isbn="${esc(isbn)}">
-        <a class="sh-cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>
-        <div class="sh-body">
+      return `<div class="card sh-row" data-isbn="${esc(isbn)}">
+        <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>
+        <div class="cbody">
           <a href="${href}"><div class="title">${esc(main)}</div></a>
-          <div class="meta">${[x.by, when(x.at)].filter(Boolean).map(esc).join(' · ')}</div>
+          ${x.by ? `<div class="meta">${esc(x.by)}</div>` : ''}
           ${x.memo ? `<div class="sh-memo">${esc(x.memo)}</div>` : ''}
-          <div class="sh-rate"><span class="stars" role="group" aria-label="별점">${window.AgeShelfStars(x.r, `${main} `)}</span><span class="word">${R.words[x.r]}</span></div>
+          <div class="sh-rate stars" role="group" aria-label="별점">${window.AgeShelfStars(x.r, `${main} `)}</div>
         </div>
-        <button type="button" class="sh-rm" data-rm title="읽은 책에서 빼면 나이별 목록에 다시 보입니다">빼기</button>
+        <div class="grp"><span class="sh-when">${R.words[x.r]} · ${esc(when(x.at))}</span><button type="button" class="sh-rm" data-rm title="읽은 책에서 빼면 나이별 목록에 다시 보입니다">빼기</button></div>
       </div>`;
     }
     function render() {
@@ -81,10 +86,14 @@ const firstAge: number = (meta.ages as number[])[0];
       $('#stAll').innerHTML = `${all.length.toLocaleString()}<small>권</small>`;
       $('#stMonth').innerHTML = `${all.filter(([, x]) => { const d = new Date(x.at); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); }).length.toLocaleString()}<small>권</small>`;
       $('#stFive').innerHTML = `${all.filter(([, x]) => x.r === 5).length.toLocaleString()}<small>권</small>`;
-      document.querySelectorAll('#shSorts .chip').forEach((c) => c.classList.toggle('on', c.dataset.sort === sort));
+      // 별점별 권수: 카드의 나이 막대와 같은 꼴(1~5, 별 다섯 개 칸만 주황)
+      const dist = [1, 2, 3, 4, 5].map((k) => all.filter(([, x]) => x.r === k).length), top = Math.max(...dist, 1);
+      $('#stDist').innerHTML = dist.map((n, i) => `<i class="${i === 4 ? 'on' : ''}${n ? '' : ' miss'}" style="height:${Math.max(6, Math.round(100 * n / top))}%" title="별 ${i + 1}개 ${n.toLocaleString()}권"></i>`).join('');
+      $('#stDist').setAttribute('aria-label', dist.map((n, i) => `별 ${i + 1}개 ${n}권`).join(', '));
+      document.querySelectorAll('#shSorts [data-sort]').forEach((c) => c.classList.toggle('on', c.dataset.sort === sort));
       let list = sort === 'five' ? all.filter(([, x]) => x.r === 5) : all;
       list.sort((a, b) => (sort === 'stars' ? b[1].r - a[1].r : 0) || b[1].at - a[1].at);
-      $('#shList').innerHTML = list.length ? list.slice(0, shown).map(row).join('') : '<p class="sub" style="margin:14px 0;text-align:center">별 다섯 개를 준 책이 아직 없어요.</p>';
+      $('#shList').innerHTML = list.length ? list.slice(0, shown).map(row).join('') : '<p class="sh-none">별 다섯 개를 준 책이 아직 없어요.</p>';
       const left = list.length - shown;
       $('#shMore').hidden = left <= 0; $('#shMore').textContent = left > 0 ? `더 보기 (남은 ${left.toLocaleString()}권)` : '';
       $('#shExport').disabled = !has;
@@ -116,15 +125,17 @@ const firstAge: number = (meta.ages as number[])[0];
     render();
 
     // ── 로그인 동기화 (PLAN 13) ──
-    const BACKUP_LOCAL = $('#shBackupTx').textContent;
+    const BACKUP_LOCAL = $('#shBackupTx').textContent, SUB = $('#shSub').textContent;
     const ST = { checking: '로그인 확인 중…', syncing: '계정과 맞추는 중…', synced: '모든 기기와 같은 서재예요', offline: '인터넷이 연결되면 계정에 저장해요', error: '' };
     function paintAcct(st) {
       const box = $('#acct');
-      if (!st || !st.ready) { box.hidden = true; return; }
+      if (!st || !st.ready) { box.hidden = true; $('#shSub').textContent = SUB; return; }
       box.hidden = false;
       const on = !!st.user;
       box.classList.toggle('on', on);
       box.dataset.phase = st.phase;
+      // 한 줄 설명: 로그인 전에는 기록이 어디 있는지와 로그인하면 무엇이 좋은지, 로그인 뒤(와 확인 중)에는 평소 문구
+      $('#shSub').textContent = on || st.phase === 'checking' ? SUB : '읽은 책은 지금 이 기기에만 저장돼요. 로그인하면 휴대폰과 컴퓨터에서 같은 서재를 볼 수 있어요.';
       if (on) {
         const u = st.user, nm = u.name || u.email;
         $('#acctAv').innerHTML = u.photo ? `<img src="${esc(u.photo)}" alt="" referrerpolicy="no-referrer">` : esc(nm.slice(0, 1));
@@ -152,62 +163,107 @@ const firstAge: number = (meta.ages as number[])[0];
 </Base>
 
 <style is:global>
-  .sh-stats { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; max-width:560px; }
-  .sh-stats > div { background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; padding:10px 12px; }
-  .sh-stats b { display:block; font-size:22px; line-height:1.2; }
-  .sh-stats b small { font-size:13px; font-weight:500; }
-  .sh-stats b.five { color:#b85a1c; }
-  .sh-stats span { font-size:12px; color:var(--muted); }
-  .sh-list { max-width:760px; background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; padding:0 12px; }
-  .sh-row { display:grid; grid-template-columns:56px minmax(0,1fr) auto; gap:12px; padding:12px 0; border-bottom:1px solid #f1eee7; }
-  .sh-row:last-child { border-bottom:0; }
-  .sh-cv .cover { width:56px; height:78px; }
-  .sh-body .title { font-weight:600; font-size:15px; line-height:1.3; letter-spacing:-0.01em; }
-  .sh-body .meta { font-size:12px; color:var(--muted); }
-  .sh-memo { font-size:13px; color:#4d493f; margin-top:2px; overflow-wrap:anywhere; }
-  .sh-rate { display:flex; align-items:center; flex-wrap:wrap; gap:0 8px; margin:0 0 -8px -9px; }
-  .sh-rate .star { width:38px; }
-  .sh-rate .star svg { width:22px; height:22px; }
-  .sh-rate .word { font-size:12px; color:var(--muted); white-space:nowrap; }
-  .sh-rm { align-self:start; min-height:44px; padding:0 4px; border:0; background:none; font:inherit; font-size:12px; color:var(--muted); text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
-  .sh-rm:hover { color:var(--fg); }
-  .sh-empty { max-width:560px; margin:18px 0; padding:18px 16px; background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; font-size:14px; }
-  .sh-empty p { margin:0 0 10px; }
-  .sh-empty p:last-child { margin:14px 0 0; }
-  .sh-empty a.chip { display:inline-block; padding:8px 14px; font-size:13px; }
-  /* 로그인 동기화 (PLAN 13) */
-  .acct { max-width:760px; margin:0 0 14px; padding:12px 14px; background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; }
-  .acct-out, .acct-in { display:flex; align-items:center; gap:12px; }
+  /* ── 머리: 제목 · 계정 · 한 줄 설명 ── */
+  .sh-head { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"t a" "s a"; column-gap:20px; align-items:center; margin:22px 0 18px; }
+  .sh-head h2 { grid-area:t; margin:0; font-size:24px; line-height:1.3; }
+  .sh-head .sub { grid-area:s; margin:2px 0 0; word-break:keep-all; }
+  .acct { grid-area:a; display:flex; flex-direction:column; align-items:flex-end; gap:4px; min-width:0; }
+  .acct-in { display:flex; align-items:center; gap:10px; min-width:0; max-width:100%; }
   .acct.on .acct-out, .acct:not(.on) .acct-in { display:none; }
-  .acct:not(.on) { background:#f3f8f5; box-shadow:0 0 0 1px #d3e5dc; }
-  .acct-ic { flex:none; width:40px; height:40px; border-radius:50%; background:#fff; color:var(--accent2); display:inline-flex; align-items:center; justify-content:center; box-shadow:0 0 0 1px #d3e5dc; }
-  .acct-tx { min-width:0; flex:1; display:flex; flex-direction:column; }
+  .acct-tx { min-width:0; display:flex; flex-direction:column; }
   .acct-tx b { font-size:14px; line-height:1.35; letter-spacing:-0.01em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .acct-tx span { font-size:12px; color:var(--muted); line-height:1.45; }
+  .acct-tx span { font-size:12px; color:var(--muted); line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .acct-tx span em { font-style:normal; }
   .acct-tx .ok { font-style:normal; font-weight:700; color:var(--accent2); margin-right:4px; }
   .acct-tx .spin { display:inline-block; width:10px; height:10px; margin-right:6px; border:2px solid #c9dcd3; border-top-color:var(--accent2); border-radius:50%; animation:acspin .8s linear infinite; vertical-align:-1px; }
   @keyframes acspin { to { transform:rotate(360deg); } }
   .acct[data-phase="offline"] .acct-tx span, .acct[data-phase="error"] .acct-tx span { color:#9a4a12; }
-  .gbtn { flex:none; display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 16px 0 12px; border:1px solid #dadce0; border-radius:999px; background:#fff; color:#1f1f1f; font:inherit; font-size:14px; font-weight:600; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,.06); transition:background .15s ease, box-shadow .15s ease; }
-  .gbtn:hover:not(:disabled) { background:#f8faf9; box-shadow:0 1px 4px rgba(0,0,0,.14); }
-  .gbtn:disabled { color:#8a857b; cursor:wait; }
-  .gbtn:focus-visible, .acct-lo:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
-  .av { flex:none; width:36px; height:36px; border-radius:50%; overflow:hidden; background:var(--accent2); color:#fff; font-weight:700; display:inline-flex; align-items:center; justify-content:center; }
+  .gbtn { display:inline-flex; align-items:center; gap:9px; min-height:42px; padding:0 18px 0 14px; border:1px solid #d9d5cc; border-radius:999px; background:#fff; color:#1f1f1f; font:inherit; font-size:14px; font-weight:600; letter-spacing:-0.01em; white-space:nowrap; cursor:pointer; box-shadow:0 1px 2px rgba(34,33,31,.06); transition:border-color .15s ease, box-shadow .15s ease; }
+  .gbtn:hover:not(:disabled) { border-color:#bdb8ad; box-shadow:0 2px 8px rgba(34,33,31,.1); }
+  .gbtn:disabled { cursor:wait; }
+  /* 로그인했던 기기에서 확인하는 동안: 로그인 버튼 꼴이 번쩍이지 않게 글자만 */
+  .acct[data-phase="checking"] .gbtn { border-color:transparent; background:none; box-shadow:none; padding:0; color:var(--muted); font-weight:500; font-size:13px; }
+  .acct[data-phase="checking"] .gbtn svg { display:none; }
+  .acct[data-phase="checking"] .gbtn::before { content:''; width:10px; height:10px; border:2px solid #c9dcd3; border-top-color:var(--accent2); border-radius:50%; animation:acspin .8s linear infinite; }
+  .gbtn:focus-visible, .acct-lo:focus-visible, .sh-rm:focus-visible, .sh-go:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+  .av { flex:none; width:36px; height:36px; border-radius:50%; overflow:hidden; background:var(--accent2); color:#fff; font-size:15px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; }
   .av img { width:100%; height:100%; object-fit:cover; }
-  .acct-lo { flex:none; min-height:44px; padding:0 4px; border:0; background:none; font:inherit; font-size:12px; color:var(--muted); text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
-  .acct-lo:hover { color:var(--fg); }
-  .acct-msg { margin:8px 0 0; font-size:12px; color:#9a4a12; }
-  @media (max-width:560px) {
-    .acct-out { flex-wrap:wrap; }
-    .acct-out .acct-tx { flex:1 1 calc(100% - 52px); }
-    .acct-out .gbtn { width:100%; justify-content:center; }
-    .acct-tx span em { display:none; }   /* 좁은 화면: 이메일은 빼고 이름·상태만 */
+  .acct-lo { flex:none; min-height:36px; margin-left:4px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:#fff; font:inherit; font-size:12px; color:var(--muted); white-space:nowrap; cursor:pointer; }
+  .acct-lo:hover { color:var(--fg); border-color:#cfc9bd; }
+  .acct-msg { margin:0; font-size:12px; color:#9a4a12; text-align:right; }
+  /* ── 한눈에: 권수 셋 + 별점별 권수 막대 (흰 띠 하나, 칸 사이는 가는 줄) ── */
+  .sh-stats { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)) minmax(0,1.25fr); background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; }
+  .sh-stats .st { padding:14px 20px 13px; display:flex; flex-direction:column; gap:1px; min-width:0; }
+  .sh-stats .st + .st { border-left:1px solid #f1eee7; }
+  .sh-stats .st > span { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .sh-stats b { font-size:26px; line-height:1.25; letter-spacing:-0.01em; }
+  .sh-stats b small { font-size:14px; font-weight:500; margin-left:1px; letter-spacing:0; }
+  .sh-stats b.five { color:#c2621f; }
+  .sh-stats .dist .bars { height:24px; margin-top:6px; gap:3px; max-width:150px; }
+  .sh-stats .dist .axis { gap:3px; max-width:150px; font-size:10px; line-height:1.3; margin-top:1px; }
+  #shSorts { margin-top:16px; margin-bottom:12px; }
+  /* ── 읽은 책 카드: 나이별 목록 카드와 같은 틀(왼쪽 표지가 세로를 채움), 안쪽은 별점·읽은 날 ── */
+  .sh-list .card { --cvw:88px; }
+  .sh-list .card > .cv { min-height:118px; }
+  .sh-list .title { margin:0 0 2px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .sh-list .meta { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sh-memo { font-size:13px; line-height:1.4; color:#4d493f; margin-top:4px; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .sh-rate { display:flex; margin:3px 0 0 -5px; }
+  .sh-rate .star { width:30px; height:36px; color:#cfc9bd; }
+  .sh-rate .star svg { width:21px; height:21px; }
+  .sh-rate .star.on { color:var(--accent); }
+  .sh-list .card > .grp { justify-content:space-between; margin-top:0; font-size:12px; color:var(--muted); }
+  .sh-rm { margin:-10px -6px -10px 0; min-height:40px; padding:0 6px; border:0; background:none; font:inherit; font-size:12px; color:var(--muted); cursor:pointer; }
+  .sh-rm:hover { color:var(--fg); text-decoration:underline; text-underline-offset:2px; }
+  /* 마우스가 있는 화면: '빼기'는 카드에 마우스가 들어올 때만 (목록 카드의 [✓ 읽었어요]와 같은 규칙). 터치 화면은 늘 보인다 */
+  @media (hover:hover) {
+    .sh-rm { opacity:0; transition:opacity .15s ease; }
+    .sh-list .card:hover .sh-rm, .sh-rm:focus-visible { opacity:1; }
   }
-  .sh-backup { max-width:760px; margin-top:20px; padding:12px; border:1px dashed #cfc9bd; border-radius:8px; }
-  .sh-backup p { margin:0 0 8px; font-size:13px; color:#4d493f; }
-  .sh-backup > div { display:flex; gap:8px; }
-  .sh-backup button { flex:1; min-height:44px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--fg); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+  .sh-none { grid-column:1 / -1; margin:28px 0; text-align:center; color:var(--muted); font-size:14px; }
+  .sh-more { text-align:center; margin:14px 0 0; }
+  .sh-more .chip { padding:8px 16px; font-size:13px; }
+  /* ── 아직 없을 때: 쓰는 법 세 걸음 ── */
+  .sh-empty { margin:6px 0 0; padding:36px 20px 34px; background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; text-align:center; }
+  .sh-empty-t { display:block; font-size:18px; letter-spacing:-0.01em; }
+  .sh-how { list-style:none; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; max-width:720px; margin:22px auto 26px; padding:0; }
+  .sh-how li { display:flex; flex-direction:column; align-items:center; gap:10px; font-size:13px; line-height:1.5; color:#4d493f; word-break:keep-all; }
+  .sh-how .demo { display:flex; align-items:center; justify-content:center; width:100%; height:64px; border-radius:8px; background:#f7f5f0; color:var(--accent2); }
+  .sh-how .stars5 svg { width:22px; height:22px; fill:var(--accent); margin:0 1px; }
+  .sh-go { display:inline-flex; align-items:center; min-height:44px; padding:0 22px; border-radius:8px; background:var(--fg); color:#fff; font-size:14px; font-weight:600; }
+  .sh-go:hover { background:#3a3833; }
+  /* ── 맨 아래: 기록 파일 ── */
+  .sh-backup { display:flex; align-items:center; justify-content:space-between; gap:12px 24px; margin:28px 0 40px; padding-top:16px; border-top:1px solid var(--line); }
+  .sh-backup p { margin:0; font-size:13px; color:var(--muted); word-break:keep-all; }
+  .sh-backup > div { flex:none; display:flex; gap:6px; }
+  .sh-backup button { min-height:36px; padding:0 14px; border:1px solid var(--line); border-radius:999px; background:#fff; color:var(--fg); font:inherit; font-size:13px; white-space:nowrap; cursor:pointer; }
   .sh-backup button:hover:not(:disabled) { border-color:var(--accent2); color:#2c5b4c; }
   .sh-backup button:disabled { color:#b1aa9e; cursor:not-allowed; }
+  @media (max-width:760px) {
+    .sh-stats { grid-template-columns:repeat(3, minmax(0,1fr)); }
+    .sh-stats .dist { display:none; }
+    .sh-backup { flex-direction:column; align-items:flex-start; }
+  }
+  @media (max-width:560px) {
+    .sh-head { grid-template-areas:"t a" "s s"; margin:18px 0 14px; row-gap:8px; }
+    .sh-head .sub { margin:0; font-size:13px; }
+    /* 로그인한 뒤: 계정 줄이 제목 아래 한 줄을 다 쓰고, 한 줄 설명은 접는다 */
+    .sh-head:has(.acct.on) { grid-template-areas:"t t" "a a"; row-gap:10px; }
+    .sh-head:has(.acct.on) .sub { display:none; }
+    .acct.on { align-items:stretch; }
+    .acct-in .acct-tx { flex:1; }
+    .acct-tx span em { display:none; }   /* 좁은 화면: 이메일은 빼고 이름·상태만 */
+    .acct-msg { text-align:left; }
+    .sh-rate .star { width:38px; height:42px; }
+    .sh-rate .star svg { width:23px; height:23px; }
+    .sh-rate { margin-left:-8px; }
+    .sh-stats .st { padding:11px 14px 10px; }
+    .sh-stats b { font-size:22px; }
+    .sh-how { grid-template-columns:1fr; gap:14px; max-width:300px; }
+    .sh-how li { flex-direction:row; text-align:left; gap:12px; }
+    .sh-how .demo { flex:none; width:112px; height:52px; }
+    .sh-how .stars5 svg { width:17px; height:17px; }
+    .sh-backup > div { width:100%; }
+    .sh-backup button { flex:1; min-height:44px; border-radius:8px; }
+  }
 </style>
