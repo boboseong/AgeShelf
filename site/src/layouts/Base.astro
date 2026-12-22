@@ -136,8 +136,8 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     #pubSelect { padding:5px 8px; border:1px solid var(--line); border-radius:8px; font-size:12px; max-width:260px; }
     /* ── 읽은 책 (PLAN 12) ── 카드 표지 위 [✓ 읽었어요] 버튼, 별점 덮개, 알림 띠, 머리글 '내 서재' */
     .card { position:relative; }
-    /* 표지 아래 한 줄 [읽었어요][담기] (2026-12-22 사용자: 표지를 조금 줄이고 두 버튼을 함께 — 표지 위아래로 떨어져 있으면 어색). 표시한 쪽만 색을 채운다 */
-    .cvacts { grid-column:1; grid-row:3; display:grid; grid-template-columns:1.32fr 1fr; gap:4px; margin-top:-8px; }
+    /* 표지 아래 한 줄 [별점][담기], 두 칸 같은 크기 (2026-12-22 사용자: 표지를 조금 줄이고 두 버튼을 함께 — 표지 위아래로 떨어져 있으면 어색). 표시한 쪽만 색을 채운다 */
+    .cvacts { grid-column:1; grid-row:3; display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:-8px; }
     .card:has(> .cvacts) { grid-template-rows:auto 1fr auto; }
     .card:has(> .cvacts) > .cv { min-height:138px; }
     .card:has(> .cvacts) > .grp { grid-row:2 / span 2; }
