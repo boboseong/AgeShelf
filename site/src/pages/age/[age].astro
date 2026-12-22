@@ -313,7 +313,10 @@ const tabDesc: Record<string, string> = {
     async function loadLibSet() {
       if (!state.lib) { libSet = null; libSetCode = null; return null; }
       if (libSetCode === state.lib.code) return libSet;
-      libSet = await window.AgeShelfLib.isbns(base, state.lib.code); libSetCode = state.lib.code; return libSet;
+      const code = state.lib.code;
+      const held = await window.AgeShelfLib.isbns(base, code);
+      if (state.lib?.code === code) { libSet = held; libSetCode = code; }
+      return held;
     }
     function compute() {
       const ls = libSet;
@@ -398,10 +401,11 @@ const tabDesc: Record<string, string> = {
         && activeCe() === popularCe && conditions().every(([k]) => k === 'ce');
       $('#teaser').hidden = !showTeaser;
       $('#listInfo').textContent = showTeaser ? '' : '불러오는 중…';
-      const want = `${state.tab}|${state.y}|${state.g}`;       // 불러오는 사이 탭·연도·묶음을 바꿨으면 나중 요청이 그린다
+      const view = () => `${state.tab}|${state.y}|${state.g}|${state.lib?.code || ''}`;
+      const want = view();  // 불러오는 사이 도서관·탭·연도·묶음이 바뀌면 나중 요청이 그린다
       try { await Promise.all([loadIndex(), loadLibSet(), loadYear(), loadPerlib()]); }
-      catch (e) { $('#listInfo').textContent = '목록 데이터를 불러오지 못했습니다. 새로고침(Ctrl+F5) 해 주세요.'; console.error(e); return; }
-      if (want !== `${state.tab}|${state.y}|${state.g}`) return;
+      catch (e) { if (want === view()) $('#listInfo').textContent = '목록 데이터를 불러오지 못했습니다. 새로고침(Ctrl+F5) 해 주세요.'; console.error(e); return; }
+      if (want !== view()) return;
       const year = state.tab === 'popular' ? state.y : 0;
       const rating = $('.card.rating')?.dataset.isbn;   // 첫 화면 카드에서 별점을 고르는 중에 목록이 도착해 카드가 바뀌면, 같은 책에서 이어 고르게 한다
       current = compute(); shown = 0;

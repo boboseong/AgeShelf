@@ -132,6 +132,13 @@
   }
   // 선택한 도서관 (localStorage). {code, name, region}
   const LIB_KEY = 'ageshelf.lib';
+  const version = window.__dataVersion || '';
+  const jsonData = async (base, file) => {
+    const r = await fetch(`${base}/data/${file}.json?v=${version}`);
+    if (!r.ok) throw new Error(file + ': ' + r.status);
+    return r.json();
+  };
+  let heldIds;
   window.AgeShelfLib = {
     get() { try { return JSON.parse(localStorage.getItem(LIB_KEY) || 'null'); } catch (e) { return null; } },
     set(v) {
@@ -139,9 +146,20 @@
       window.AgeShelfSyncActs?.();
       if (v) this.directory().then(() => window.AgeShelfSyncActs?.()).catch(() => {});
     },
-    async isbns(base, code) {   // 도서관 소장 ISBN Set
-      const r = await fetch(`${base}/data/libs/${code}.json?v=${window.__dataVersion || ''}`); if (!r.ok) return new Set();
-      const j = await r.json(); return new Set(j.isbns || []);
+    catalog(base) { return import(`${base}/js/catalog.js?v=${version}`); },
+    async isbns(base, code) {
+      const j = await jsonData(base, 'libs/' + encodeURIComponent(code));
+      if (Array.isArray(j.isbns)) return new Set(j.isbns);  // 개발 서버의 원본
+      const { expandIds, unpack } = await this.catalog(base);
+      heldIds ??= jsonData(base, 'holding-ids').then(expandIds).catch(e => { heldIds = null; throw e; });
+      const ids = unpack(j.bits, await heldIds);
+      if (ids.length !== j.n) throw new Error('소장 권수 불일치');
+      return new Set(ids);
+    },
+    async codes(base, value) {
+      if (Array.isArray(value)) return value;
+      const [{ unpack }, codes] = await Promise.all([this.catalog(base), jsonData(base, 'holding-codes')]);
+      return unpack(value, codes);
     },
     async directory(base = window.__base || '') {
       if (window.__libsDir) return window.__libsDir;

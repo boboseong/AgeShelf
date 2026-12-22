@@ -1,0 +1,144 @@
+import { readFile, readdir, writeFile, mkdir, unlink } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expandIds, norm } from '../public/js/catalog.js';
+
+const read = async file => JSON.parse(await readFile(file, 'utf8'));
+const write = (file, obj) => writeFile(file, JSON.stringify(obj));
+const jsonFiles = async dir => (await readdir(dir)).filter(f => f.endsWith('.json')).sort();
+
+function deltas(ids) {
+  let prev = 0;
+  return ids.map(id => {
+    if (!/^[1-9]\d{0,14}$/.test(id)) return id;
+    const d = Number(id) - prev;
+    prev = Number(id);
+    return d;
+  });
+}
+
+function bitmap(values, positions) {
+  const bytes = Buffer.alloc(Math.ceil(positions.size / 8));
+  for (const value of values) {
+    const i = positions.get(value);
+    if (i === undefined || (bytes[i >> 3] & (1 << (i & 7)))) throw new Error('잘못된 소장 코드 또는 중복 ' + value);
+    bytes[i >> 3] |= 1 << (i & 7);
+  }
+  return bytes;
+}
+
+// 한 방향으로만 저장하면 반대 방향의 조회 때 전체 자료가 필요하다. 양방향으로 1비트씩 둔다.
+async function holdings(root) {
+  const libs = join(root, 'libs'), books = join(root, 'books');
+  const files = await jsonFiles(libs);
+  const codes = files.map(f => f.slice(0, -5));
+  const col = new Map(codes.map((id, i) => [id, i]));
+  // 도서관 디렉터리에서 빠진 코드도 있으므로 실제 소장 파일명 기준으로 정렬한다.
+  const masks = new Map();
+  let pairs = 0;
+  for (const name of await jsonFiles(books)) {
+    const path = join(books, name), shard = await read(path);
+    for (const book of Object.values(shard)) {
+      if (!book.libs.length) continue;
+      const mask = bitmap(book.libs, col);
+      pairs += book.libs.length;
+      masks.set(book.isbn13, mask);
+      book.libs = mask.toString('base64');
+    }
+    // Python이 내보낸 -0.0(대출 분포 등)을 JSON.stringify의 0 변환 없이 보존한다.
+    await writeFile(path, JSON.stringify(shard, (_, value) =>
+      Object.is(value, -0) ? JSON.rawJSON('-0') : value));
+  }
+  const ids = [...masks.keys()].sort();
+  const row = new Map(ids.map((id, i) => [id, i]));
+  const encoded = deltas(ids);
+  if (expandIds(encoded).some((v, i) => v !== ids[i])) throw new Error('ISBN 변환 오류');
+  await write(join(root, 'holding-ids.json'), encoded);
+  await write(join(root, 'holding-codes.json'), codes);
+  let count = 0;
+  for (const [i, file] of files.entries()) {
+    const path = join(libs, file), { n, isbns } = await read(path);
+    const bits = bitmap(isbns, row);
+    if (isbns.length !== n || !isbns.every(id => masks.get(id)[i >> 3] & (1 << (i & 7)))) {
+      throw new Error('소장 정보 불일치 ' + file);
+    }
+    count += n;
+    await write(path, { n, bits: bits.toString('base64') });
+  }
+  if (pairs !== count) throw new Error('소장 건수 불일치');
+  return { pairs, libraries: codes.length, heldBooks: ids.length };
+}
+
+function encodePositions(list) {
+  const bytes = [];
+  let last = 0;
+  for (const n of list) {
+    let d = n - last;
+    last = n;
+    while (d >= 128) {
+      bytes.push((d & 127) | 128);
+      d = Math.floor(d / 128);
+    }
+    bytes.push(d);
+  }
+  return Buffer.from(bytes).toString('base64');
+}
+
+// 공백을 제거한 키워드의 글자 위치를 색인한다. 브라우저 String.includes와 똑같이 UTF-16 단위다.
+async function search(root) {
+  const dir = join(root, 'search'), cards = join(dir, 'card'), text = join(dir, 'text');
+  const title = await read(join(dir, 'title.json'));
+  const { r, kw } = await read(join(dir, 'kw.json'));
+  const lines = Array(title.n).fill('');
+  let row = 0, stride = 1;
+  for (const [i, delta] of r.entries()) {
+    row += delta;
+    if (row >= title.n || lines[row] || !kw[i]) throw new Error('키워드 행 오류 ' + row);
+    lines[row] = kw[i];
+    stride = Math.max(stride, norm(kw[i]).length + 1);
+  }
+  title.kwStride = stride;
+  title.kwParts = 256;
+  const byChar = new Map();
+  for (const [i, line] of lines.entries()) {
+    const key = norm(line);
+    for (let j = 0; j < key.length; j++) {
+      const code = key.charCodeAt(j);
+      if (!byChar.has(code)) byChar.set(code, []);
+      byChar.get(code).push(i * stride + j);
+    }
+  }
+  const parts = Array.from({ length: title.kwParts }, () => ({}));
+  for (const [code, hits] of byChar) parts[code % parts.length][code] = encodePositions(hits);
+  await mkdir(text, { recursive: true });
+  for (const [i, part] of parts.entries()) await write(join(text, i + '.json'), part);
+
+  // 키워드 일치 문구는 표시하는 카드에서만 읽는다. 카드 조각도 작게 나눠 과도한 전송을 막는다.
+  const chunk = 50;
+  const columns = {};
+  const oldCount = Math.ceil(title.n / title.chunk);
+  for (let i = 0; i < oldCount; i++) {
+    const block = await read(join(cards, i + '.json'));
+    for (const [key, values] of Object.entries(block)) (columns[key] ??= []).push(...values);
+  }
+  if (Object.values(columns).some(arr => arr.length !== title.n)) throw new Error('검색 카드 행 수 불일치');
+  columns.kw = lines;
+  title.chunk = chunk;
+  for (let start = 0; start < title.n; start += chunk) {
+    const part = {};
+    for (const [key, values] of Object.entries(columns)) part[key] = values.slice(start, start + chunk);
+    await write(join(cards, (start / chunk) + '.json'), part);
+  }
+  await write(join(dir, 'title.json'), title);
+  await unlink(join(dir, 'kw.json'));
+}
+
+// Astro가 public/을 복사한 뒤에만 실행한다. 내보낸 원본과 개발 서버는 건드리지 않는다.
+export async function compact({ dir, logger }) {
+  const dist = resolve(fileURLToPath(dir));
+  if (dist !== resolve('dist')) throw new Error('예상하지 못한 배포 경로 ' + dist);
+  const root = join(dist, 'data');
+  const info = await holdings(root);
+  await search(root);
+  logger.info('소장 쌍 ' + info.pairs + ', 도서관 ' + info.libraries + ', 소장 도서 ' + info.heldBooks + '권 압축 완료');
+}
