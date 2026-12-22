@@ -97,7 +97,7 @@
       ? `#${rank} · <b>${loansWord(b.ln, ageLabel)}</b> · ${fitWord(pct, ageLabel)}`
       : `#${rank} · ${fitWord(pct, ageLabel)} · ${loansWord(b.ln, ageLabel)}`;   // 인기·적합도순: 종합 점수 숫자는 카드에 싣지 않는다(상세·/about 에만)
     return `<div class="card${b.rd ? ' isread' : ''}" data-isbn="${esc(b.i)}">
-      ${window.AgeShelfCover(b.cv, href)}${window.AgeShelfReadBtn(b.i, b.t, b.au, b.cv, age, b.rd)}${window.AgeShelfWantBtn(b.i, b.t, b.au, b.cv, age)}
+      ${window.AgeShelfCover(b.cv, href)}${window.AgeShelfCvActs(b.i, b.t, b.au, b.cv, age, b.rd)}
       <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div><div class="rank">${line}</div></a>
       ${year ? yearHist(b, year, histYears) : ''}${window.AgeShelfBadges(b.fm, b.pic, tp, topics, active)}
       <a href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a></div>${groupLinks(b, more)}</div>`;
@@ -240,7 +240,6 @@
   const READ_KEY = 'ageshelf.read';
   const STAR_WORDS = ['', '별로였어요', '그저 그랬어요', '괜찮았어요', '좋아했어요', '또 읽어 달래요'];
   const STAR_PATH = 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z';
-  const CHECK_SVG = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   let readCache = null;
   function readBooks() {
     if (readCache) return readCache;
@@ -294,8 +293,6 @@
   // ── 빌릴 책 (PLAN 14): 도서관에서 빌리려고 담아 둔 책. 읽은 책과 따로 둔다. 별점을 주면(읽은 책이 되면) 빌릴 책에서 빠진다.
   // 저장 꼴 { v:1, books: { isbn: { at 담은 때(ms), t 제목 원문, by 저자 표기, cv 표지 주소, age 담을 때 보던 나이 } } }, 바뀌면 'ageshelf:want' 이벤트
   const WANT_KEY = 'ageshelf.want';
-  const PLUS_SVG = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>';
-  const MARK_SVG = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.6L5 21V4a1 1 0 0 1 1-1z"/></svg>';
   let wantCache = null;
   function wantBooks() {
     if (wantCache) return wantCache;
@@ -316,13 +313,15 @@
     remove(isbn) { if (wantBooks()[isbn]) { delete wantCache[isbn]; wantSave([isbn]); } },
     put(isbn, rec) { if (rec) { wantBooks()[isbn] = rec; wantSave([isbn]); } },   // 되돌리기
   };
-  // 카드 표지 아래쪽 [＋ 빌릴 책] 버튼 (서버 카드 BookCard.astro 와 같은 마크업). 담으면 [담음]으로 늘 보인다
-  const wantInner = (on) => `${on ? MARK_SVG : PLUS_SVG}<span>${on ? '담음' : '빌릴 책'}</span>`;
+  // 표지 아래 두 번째 버튼 [담기] (서버 카드 BookCard.astro 와 같은 마크업). 담으면 주황 [담음]
+  const wantInner = (on) => (on ? '담음' : '담기');
   const wantTip = (on) => (on ? '누르면 빌릴 책에서 뺍니다' : '빌릴 책에 담기');
   window.AgeShelfWantBtn = function (isbn, title, authors, cv, age) {
     const on = window.AgeShelfWant.has(isbn);
     return `<button type="button" class="rd wt${on ? ' on' : ''}" data-want="${esc(isbn)}" data-t="${esc(title)}" data-by="${esc(window.AgeShelfBiblio.credits(authors))}" data-cv="${esc(cv || '')}" data-age="${esc(age ?? '')}" aria-pressed="${on}" aria-label="빌릴 책에 담기" title="${wantTip(on)}">${wantInner(on)}</button>`;
   };
+  // 표지 아래 한 줄: [읽었어요][담기]
+  window.AgeShelfCvActs = (isbn, title, authors, cv, age, rd) => `<div class="cvacts">${window.AgeShelfReadBtn(isbn, title, authors, cv, age, rd)}${window.AgeShelfWantBtn(isbn, title, authors, cv, age)}</div>`;
   window.AgeShelfSyncWant = function (root = document) {
     root.querySelectorAll('.wt[data-want]').forEach((el) => {
       const on = window.AgeShelfWant.has(el.dataset.want);
@@ -342,15 +341,15 @@
   window.AgeShelfStars = function (cur, label = '') {
     return [1, 2, 3, 4, 5].map((k) => `<button type="button" class="star${k <= cur ? ' on' : ''}" data-star="${k}" aria-label="${esc(label)}별 ${k}개 · ${STAR_WORDS[k]}" title="${STAR_WORDS[k]}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${STAR_PATH}"/></svg></button>`).join('');
   };
-  // 카드 표지 위 [✓ 읽었어요] 버튼 (서버 카드 BookCard.astro 와 같은 마크업). rd: 이미 읽은 책이면 별점(목록에서 '읽은 책 보기'를 켰을 때)
+  // 카드 표지 아래 [읽었어요] 버튼 (서버 카드 BookCard.astro 와 같은 마크업). rd: 이미 읽은 책이면 별점(목록에서 '읽은 책 보기'를 켰을 때)
   function paintReadBtn(el, r) {
     el.classList.toggle('on', r > 0);
-    el.innerHTML = `${CHECK_SVG}<span>${r > 0 ? `읽은 책 ★${r}` : '읽었어요'}</span>`;
+    el.textContent = r > 0 ? `읽음 ★${r}` : '읽었어요';
     el.title = r > 0 ? '별점을 바꾸거나 읽은 책에서 뺍니다' : '읽은 책으로 표시하고 별점 주기';
   }
   window.AgeShelfReadBtn = function (isbn, title, authors, cv, age, rd) {
     const r = rd || window.AgeShelfRead.rating(isbn);
-    return `<button type="button" class="rd${r > 0 ? ' on' : ''}" data-read="${esc(isbn)}" data-t="${esc(title)}" data-by="${esc(window.AgeShelfBiblio.credits(authors))}" data-cv="${esc(cv || '')}" data-age="${esc(age ?? '')}" title="${r > 0 ? '별점을 바꾸거나 읽은 책에서 뺍니다' : '읽은 책으로 표시하고 별점 주기'}">${CHECK_SVG}<span>${r > 0 ? `읽은 책 ★${r}` : '읽었어요'}</span></button>`;   // 글자는 평소 접혀 있다가 마우스가 오면 펼쳐진다(CSS)
+    return `<button type="button" class="rd${r > 0 ? ' on' : ''}" data-read="${esc(isbn)}" data-t="${esc(title)}" data-by="${esc(window.AgeShelfBiblio.credits(authors))}" data-cv="${esc(cv || '')}" data-age="${esc(age ?? '')}" title="${r > 0 ? '별점을 바꾸거나 읽은 책에서 뺍니다' : '읽은 책으로 표시하고 별점 주기'}">${r > 0 ? `읽음 ★${r}` : '읽었어요'}</button>`;
   };
   // 서버에서 그린 카드·기록이 바뀐 뒤: 버튼과 카드 흐림을 기록에 맞춘다 (다른 판을 읽어 흐려진 카드는 목록을 다시 그릴 때 맞춰진다)
   window.AgeShelfSyncRead = function (root = document) {

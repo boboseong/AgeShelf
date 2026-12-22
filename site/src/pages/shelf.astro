@@ -43,7 +43,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     <div id="wtList"></div>
     <div id="wtEmpty" class="sh-empty" hidden>
       <b class="sh-empty-t">아직 담은 책이 없어요</b>
-      <p class="wt-how">나이별 목록에서 표지 아래쪽 <span class="rd wt show"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span>빌릴 책</span></span> 을 누르면 여기에 모여요</p>
+      <p class="wt-how">나이별 목록에서 표지 아래 <span class="rd wt">담기</span>를 누르면 여기에 모여요</p>
       <a class="sh-go" href={`${base}/age/${firstAge}`}>나이별 목록 보러 가기</a>
     </div>
   </section>
@@ -64,7 +64,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
   <div id="shEmpty" class="sh-empty" hidden>
     <b class="sh-empty-t">아직 읽은 책이 없어요</b>
     <ol class="sh-how">
-      <li><span class="demo"><span class="rd show"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>읽었어요</span></span></span><span>나이별 목록에서 읽은 책에 <b>읽었어요</b>를 눌러요</span></li>
+      <li><span class="demo"><span class="rd">읽었어요</span></span><span>나이별 목록에서 읽은 책에 <b>읽었어요</b>를 눌러요</span></li>
       <li><span class="demo stars5"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z"/></svg><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z"/></svg><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z"/></svg><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z"/></svg><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z"/></svg></span><span>아이가 얼마나 좋아했는지 <b>별점</b>을 줘요</span></li>
       <li><span class="demo"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M9 19V5M14 19V8M19.5 19l-3-11M3 20h18"/></svg></span><span>그 책은 목록에서 빠지고 <b>내 서재</b>에 모여요</span></li>
     </ol>
@@ -158,9 +158,9 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       const go = mode === 'held' ? `<button type="button" class="wt-go" data-find>도서관에서 찾기 ↗</button>`
         : `<a class="wt-other" href="${href}#holdings">${mode === 'none' ? '다른 도서관 보기' : '소장 도서관 보기'}</a>`;
       return `<div class="card" data-isbn="${esc(isbn)}">
-        <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>${window.AgeShelfReadBtn(isbn, x.t, x.by, x.cv, x.age)}
+        <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>${window.AgeShelfCvActs(isbn, x.t, x.by, x.cv, x.age)}
         <div class="cbody"><a href="${href}"><div class="title">${esc(main)}</div></a>${x.by ? `<div class="meta">${esc(x.by)}</div>` : ''}</div>
-        <div class="grp">${go}<button type="button" class="sh-rm" data-wrm>빼기</button></div>
+        <div class="grp">${go}</div>
       </div>`;
     }
     async function renderWant() {
@@ -190,7 +190,6 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       const c = e.target.closest('.card'); if (!c) return;
       const isbn = c.dataset.isbn, x = W.get(isbn); if (!x) return;
       if (e.target.closest('[data-find]')) L.search(isbn, x.t);
-      else if (e.target.closest('[data-wrm]')) { W.remove(isbn); window.AgeShelfReadToast(`<b>${esc(window.AgeShelfBiblio.splitTitle(x.t).main)}</b> 빌릴 책에서 뺐어요`, () => W.put(isbn, x)); }
     });
     async function fillWantLibs(region, code) {
       const sel = $('#wtSelect'); sel.disabled = true; sel.innerHTML = '<option value="">불러오는 중…</option>';
@@ -311,14 +310,11 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
   .wt-go:hover { background:#356a5a; }
   .wt-other { display:inline-flex; align-items:center; min-height:36px; font-size:13px; color:var(--accent2); }
   .wt-other:hover { text-decoration:underline; text-underline-offset:2px; }
-  .sh-list.wt-list .card { --cvw:98px; }
-  .sh-list.wt-list .card > .cv { min-height:132px; }
+  .sh-list.wt-list .card { --cvw:108px; }
+  .sh-list.wt-list .card > .cv { min-height:138px; }
   .wt-how { margin:16px 0 24px; font-size:14px; color:#4d493f; word-break:keep-all; }
-  .wt-how .rd { position:static; pointer-events:none; vertical-align:middle; color:#9a4a12; }
-  .wt-how .rd::after { content:none; }
+  .wt-how .rd, .sh-how .rd { pointer-events:none; padding:0 9px; vertical-align:middle; }
   @media (hover:none) {
-    .wt-list .rd { background:#fff; color:#2c5b4c; box-shadow:0 1px 4px rgba(0,0,0,.3); }
-    .wt-list .rd span { max-width:90px; margin-left:3px; opacity:1; }
     .wt-go { min-height:44px; }
   }
   /* ── 한눈에: 권수 셋 + 별점별 권수 막대 (흰 띠 하나, 칸 사이는 가는 줄) ── */
@@ -359,9 +355,6 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
   .sh-how { list-style:none; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; max-width:720px; margin:22px auto 26px; padding:0; }
   .sh-how li { display:flex; flex-direction:column; align-items:center; gap:10px; font-size:13px; line-height:1.5; color:#4d493f; word-break:keep-all; }
   .sh-how .demo { display:flex; align-items:center; justify-content:center; width:100%; height:64px; border-radius:8px; background:#f7f5f0; color:var(--accent2); }
-  /* 예시 버튼: .rd 의 누르는 넓이(::after, inset:-9px)를 없앤다. 예전에는 position:static 이라 ::after 가 페이지 전체를 덮어 로그인·목록 버튼이 안 눌렸다 (2026-12-22) */
-  .sh-how .rd { position:static; pointer-events:none; }
-  .sh-how .rd::after { content:none; }
   .sh-how .stars5 svg { width:22px; height:22px; fill:var(--accent); margin:0 1px; }
   .sh-go { display:inline-flex; align-items:center; min-height:44px; padding:0 22px; border-radius:8px; background:var(--fg); color:#fff; font-size:14px; font-weight:600; }
   .sh-go:hover { background:#3a3833; }
