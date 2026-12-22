@@ -1,7 +1,7 @@
 ---
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
-import { splitTitle, credits, listCover } from '../lib/biblio.js';
+import { splitTitle, credits, listCover, pubYear } from '../lib/biblio.js';
 const base = SITE_BASE;
 const { b, rank, age, sortBy = 'popular' } = Astro.props;   // sortBy: 'popular' 인기순(나이 페이지 첫 화면) · 'fit' 인기·적합도순
 const allAges: number[] = meta.profile_ages;
@@ -30,7 +30,9 @@ const author: string = b.an ?? '';
 const series: string = b.sn ?? '';
 // 제목·저자: 책 상세·card.js 와 같은 규칙(src/lib/biblio.js), card.js AgeShelfTitle·AgeShelfByline 과 같은 마크업
 const { main, sub } = splitTitle(b.title);
-const byline = [credits(b.authors), b.pubn || b.publisher, String(b.year ?? '').trim()].filter(Boolean).join(' · ');   // 출판사는 상세처럼 정리한 이름
+const DOT = '\u00a0· ';   // 구분점은 앞말에 붙인다 (card.js 와 같게)
+const pub = b.pubn || (/정보 없음/.test(b.publisher ?? '') ? '' : b.publisher);   // 출판사는 상세처럼 정리한 이름
+const byline = [credits(b.authors), [pub, pubYear(b.year)].filter(Boolean).join('\u00a0·\u00a0')].filter(Boolean).join(DOT);
 ---
 <div class="card" data-isbn={b.isbn13}>
   <a class="cv" href={href} tabindex="-1" aria-hidden="true">{b.cover ? <img class="cover" src={listCover(b.cover)} data-small={b.cover} alt="" loading="lazy" /> : <div class="cover"></div>}</a>
@@ -40,21 +42,23 @@ const byline = [credits(b.authors), b.pubn || b.publisher, String(b.year ?? '').
       <div class="title">{main}</div>{sub && <div class="tsub">{sub}</div>}
       <div class="meta">{byline}</div>
       {sortBy === 'popular'
-        ? <div class="rank"><span class="rk">#{rank}</span> · <b><span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></b> · {centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : `${ageLabel} 적합도 ${centPct}%`}</div>
-        : <div class="rank"><span class="rk">#{rank}</span> · {centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : `${ageLabel} 적합도 ${centPct}%`} · <span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></div>}
+        ? <div class="rank">#{rank}{DOT}<b><span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></b>{DOT}{centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : <span>{ageLabel} 적합도 {centPct}%</span>}</div>
+        : <div class="rank">#{rank}{DOT}{centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : <span>{ageLabel} 적합도 {centPct}%</span>}{DOT}<span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></div>}
     </a>
     {hasBadges && <div class="badges">
       {b.form && b.form !== '기타' ? <button type="button" class="badge tag" data-f="form" data-v={b.form} aria-pressed="false" title="이 조건으로 거르기">{b.form}</button> : b.picture && <span class="badge pic">그림책</span>}
       {topicIdx.map((i: number) => <button type="button" class="badge tag topic" data-f="topic" data-v={String(i)} aria-pressed="false" title="이 조건으로 거르기">{topicNames[i]}</button>)}
     </div>}
-    <a href={href} tabindex="-1" aria-hidden="true">
+    <a class="prof" href={href} tabindex="-1" aria-hidden="true">
       <div class="bars">{barAges.map((a, i) => <i class={(a === age ? 'on ' : '') + (obs[i] ? '' : 'miss')} style={`height:${Math.max(6, Math.round(100 * prof[i] / max))}%`} title={`${a}세 ${Math.round(100 * prof[i] / max)}%`}></i>)}</div>
       <div class="axis">{barAges.map((a) => <span>{a}</span>)}</div>
     </a>
   </div>
   <div class="grp">
-    {more.a > 0 && author && <button type="button" class="grp-more" data-g="au" data-v={author} title={`${author}의 책만 보기`}>같은 작가 책 +{more.a}권</button>}
-    {more.s > 0 && series && <button type="button" class="grp-more" data-g="ser" data-v={series} title={`“${series}” 시리즈만 보기`}>같은 시리즈 +{more.s}권</button>}
+    {((more.a > 0 && author) || (more.s > 0 && series)) && <span class="grps">
+      {more.a > 0 && author && <button type="button" class="grp-more" data-g="au" data-v={author} title={`${author}의 책만 보기`}>같은 작가 책 +{more.a}권</button>}
+      {more.s > 0 && series && <button type="button" class="grp-more" data-g="ser" data-v={series} title={`“${series}” 시리즈만 보기`}>같은 시리즈 +{more.s}권</button>}
+    </span>}
     <span class="acts links"><button type="button" class="act" data-act="lib" data-isbn={b.isbn13} data-title={b.title} hidden aria-disabled="true" title="나이별 목록에서 도서관을 고르면 켜집니다">도서관</button><a class="act" href={`https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=${b.isbn13}`} target="_blank" rel="noopener" title="알라딘에서 책 정보 보기">알라딘 ↗</a></span>
   </div>
 </div>

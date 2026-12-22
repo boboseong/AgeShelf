@@ -1,6 +1,6 @@
 // 서지 정리 규칙 (한 곳): 원자료("수박 수영장 :안녕달 그림책", "지은이: 안녕달", "글·그림 ;윤수정 옮김")를 사람이 읽는 꼴로.
 // 책 상세(b.astro)·목록 카드(서버 BookCard.astro, 브라우저 card.js)·검색 결과·홈 표지 줄이 모두 이 파일을 쓴다.
-//   서버(Astro): import { splitTitle, credits, bandLabel } from '../lib/biblio.js'
+//   서버(Astro): import { splitTitle, credits, pubYear, bandLabel } from '../lib/biblio.js'
 //   브라우저: Base.astro 가 이 파일 원문을 head 에 넣어 window.AgeShelfBiblio 로 연다 (card.js 보다 먼저)
 // 그래서 이 파일은 export function 만 두고 다른 모듈을 가져오지 않는다.
 
@@ -47,6 +47,12 @@ export function credits(raw) {
   if (list.length === 1 && list[0].roles.every((r) => r === '지음' || r === '글' || r === '그림')) return list[0].name;
   const more = list.length > 3; list = list.slice(0, 3);
   return list.map((c) => c.roles.length ? `${c.name} ${c.roles.join('·')}` : c.name).join(', ') + (more ? ' 외' : '');
+}
+
+// 출판 연도: 원자료가 "[2012]"·"c2020"을 네 글자에서 잘라 "[201"·"c202"로 준 책이 많다. 네 자리 연도가 온전할 때만 쓰고 아니면 빈 칸(화면에 적지 않는다)
+export function pubYear(raw) {
+  const m = String(raw ?? '').match(/(?:19|20)\d{2}/);
+  return m ? m[0] : '';
 }
 
 // 주 연령 구간(상세 첫 문장 "3~8세 아이들이 많이 빌립니다"): 첫 칸(1세)이 "0~1세"로 표기되는 사이트면 밴드의 첫 나이도 0 으로 ("1~4세" → "0~4세", "1세" → "0~1세")
