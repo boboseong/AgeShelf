@@ -21,14 +21,13 @@ function start(id: string) {
 
   gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'granted' });
   gtag('js', new Date());
-  gtag('config', id, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
-
-  let sent = false;
-  const pageView = () => { if (sent) return; sent = true; gtag('event', 'page_view', { page_title: document.title, page_location: location.href }); };
-  // 책 상세는 자료를 받은 뒤에야 제목이 책 이름이 된다. 보고서에 책 이름으로 나오게 그때 보낸다(못 받으면 4초 뒤)
+  // 페이지뷰는 config 가 보내는 것 하나만 쓴다. send_page_view:false 로 끄고 직접 보냈더니 실제 사이트에서 두 번씩 갔다(2026-12-22).
+  // 책 상세는 자료를 받은 뒤에야 제목이 책 이름이 된다. 보고서에 책 이름으로 나오게 config 를 그때 부른다(못 받으면 4초 뒤)
+  let configured = false;
+  const config = () => { if (configured) return; configured = true; gtag('config', id, { allow_google_signals: false, allow_ad_personalization_signals: false }); };
   const isBook = location.pathname.replace(/\/$/, '') === `${SITE_BASE}/b`;
-  if (isBook && !w.__bookTitled) { document.addEventListener('ageshelf:booktitle', pageView, { once: true }); setTimeout(pageView, 4000); }
-  else pageView();
+  if (isBook && !w.__bookTitled) { document.addEventListener('ageshelf:booktitle', config, { once: true }); setTimeout(config, 4000); }
+  else config();
 
   // 담기·별점: 새로 담긴 횟수만 센다(어떤 책인지는 보내지 않는다). 빼기·메모·별점 바꾸기, 계정에서 받은 기록(changed 없음),
   // 파일에서 한꺼번에 불러온 것은 세지 않는다
