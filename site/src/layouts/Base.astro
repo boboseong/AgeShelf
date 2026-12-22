@@ -120,15 +120,6 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     .chg.up { color:#b3261e; }
     .chg.down { color:#2a5db0; }
     .chg.new { color:var(--accent2); }
-    /* 연도별 대출순: 책마다 해마다 순위 (보고 있는 해 강조, – 는 순위 밖) */
-    /* 같은 폭 칸(위 연도, 아래 순위)을 한 줄에 --yn 개(최대 5, card.js yearHist)씩, 오래된 해부터 — "171위"가 잘리지 않고 마지막 줄도 고르게 찬다 */
-    .yhist { display:grid; grid-template-columns:repeat(var(--yn, 5), minmax(0,1fr)); gap:3px; max-width:300px; margin:6px 0 2px; font-size:11px; line-height:1.35; text-align:center; }
-    .yhist .yh { padding:1px 0 2px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--fg); white-space:nowrap; overflow:hidden; }
-    .yhist .yh i { display:block; font-style:normal; font-size:10px; line-height:1.35; color:var(--muted); }
-    .yhist .yh.w4 { font-size:9px; line-height:1.65; }
-    @media (max-width:340px) { .yhist { font-size:9px; letter-spacing:-0.03em; } }   /* 가장 좁은 휴대폰: "171위"가 칸을 넘지 않게 */
-    .yhist .yh.on { border-color:var(--fg); font-weight:600; }
-    .yhist .yh.out { color:var(--muted); background:#f7f5f0; }
     .card .prof { display:block; margin-top:auto; padding-top:8px; }   /* 나이 막대: 글이 짧은 카드에서도 바닥에 붙는다 */
     .bars { display:flex; align-items:flex-end; gap:2px; height:28px; }
     .bars i { flex:1; background:#d8d3c8; border-radius:2px 2px 0 0; min-height:2px; }
@@ -136,6 +127,18 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     .bars i.miss { opacity:.35; }
     .axis { display:flex; gap:2px; font-size:9px; color:var(--muted); }
     .axis span { flex:1; text-align:center; }
+    /* 연도 보기(card.js yearBars): 나이 막대 자리에 연도별 순위. 막대 높이 28px 안에 숫자 11px + 막대 17px 이라 카드 크기가 그대로다.
+       글씨는 막대 줄의 폭에 맞춘다 — 가장 좁은 PC 카드(178px)에서도 세 자리 순위 열 개가 서로 붙지 않는 크기 */
+    .yrs { container-type:inline-size; }
+    .yrs .bars i { position:relative; font-style:normal; }
+    .yrs .bars i.out { opacity:.45; }
+    .yrs .bars i::after { content:''; position:absolute; left:-1px; right:-1px; bottom:-14px; height:42px; }   /* 짧은 막대도 세로줄 어디서나 툴팁이 뜨게 */
+    .yrs .bars b { position:absolute; left:-8px; right:-8px; bottom:100%; text-align:center; font-weight:500; font-size:9px; font-size:clamp(8px, 5.1cqw, 10.5px); line-height:11px; letter-spacing:-0.04em; color:#5d594f; white-space:nowrap; }
+    .yrs .bars b.w4 { font-size:8px; font-size:clamp(7px, 4.5cqw, 9px); letter-spacing:-0.06em; }
+    .yrs .bars i.on b { font-weight:700; color:#b4560f; }
+    .yrs .axis { font-size:9px; font-size:clamp(8px, 5.1cqw, 9px); line-height:13.5px; }
+    .yrs .axis span { display:flex; justify-content:center; min-width:0; white-space:nowrap; }
+    .yrs .axis .on { font-weight:700; color:var(--fg); }
     .aboutlink { font-size:13px; color:var(--accent2); white-space:nowrap; }
     .aboutlink.on { font-weight:600; }
     footer { border-top:1px solid var(--line); color:var(--muted); font-size:12px; padding:20px 0; }
