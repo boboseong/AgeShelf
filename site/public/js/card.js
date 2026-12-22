@@ -97,7 +97,7 @@
       ? `#${rank} · <b>${loansWord(b.ln, ageLabel)}</b> · ${fitWord(pct, ageLabel)}`
       : `#${rank} · ${fitWord(pct, ageLabel)} · ${loansWord(b.ln, ageLabel)}`;   // 인기·적합도순: 종합 점수 숫자는 카드에 싣지 않는다(상세·/about 에만)
     return `<div class="card${b.rd ? ' isread' : ''}" data-isbn="${esc(b.i)}">
-      ${window.AgeShelfCover(b.cv, href)}${window.AgeShelfReadBtn(b.i, b.t, b.au, b.cv, age, b.rd)}
+      ${window.AgeShelfCover(b.cv, href)}${window.AgeShelfReadBtn(b.i, b.t, b.au, b.cv, age, b.rd)}${window.AgeShelfWantBtn(b.i, b.t, b.au, b.cv, age)}
       <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div><div class="rank">${line}</div></a>
       ${year ? yearHist(b, year, histYears) : ''}${window.AgeShelfBadges(b.fm, b.pic, tp, topics, active)}
       <a href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a></div>${groupLinks(b, more)}</div>`;
@@ -291,6 +291,53 @@
       return n;
     },
   };
+  // ── 빌릴 책 (PLAN 14): 도서관에서 빌리려고 담아 둔 책. 읽은 책과 따로 둔다. 별점을 주면(읽은 책이 되면) 빌릴 책에서 빠진다.
+  // 저장 꼴 { v:1, books: { isbn: { at 담은 때(ms), t 제목 원문, by 저자 표기, cv 표지 주소, age 담을 때 보던 나이 } } }, 바뀌면 'ageshelf:want' 이벤트
+  const WANT_KEY = 'ageshelf.want';
+  const PLUS_SVG = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>';
+  const MARK_SVG = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.6L5 21V4a1 1 0 0 1 1-1z"/></svg>';
+  let wantCache = null;
+  function wantBooks() {
+    if (wantCache) return wantCache;
+    try { const j = JSON.parse(localStorage.getItem(WANT_KEY) || 'null'); wantCache = j && j.books && typeof j.books === 'object' ? j.books : {}; } catch (e) { wantCache = {}; }
+    return wantCache;
+  }
+  function wantSave(changed) {
+    try { localStorage.setItem(WANT_KEY, JSON.stringify({ v: 1, books: wantCache })); } catch (e) {}
+    document.dispatchEvent(new CustomEvent('ageshelf:want', { detail: changed ? { changed } : {} }));
+  }
+  window.addEventListener('storage', (e) => { if (e.key === WANT_KEY) { wantCache = null; document.dispatchEvent(new CustomEvent('ageshelf:want')); } });
+  window.AgeShelfWant = {
+    all: wantBooks,
+    has(isbn) { return !!wantBooks()[isbn]; },
+    get(isbn) { return wantBooks()[isbn] || null; },
+    count() { return Object.keys(wantBooks()).length; },
+    add(isbn, snap = {}) { if (!isbn || wantBooks()[isbn]) return; wantCache[isbn] = { at: Date.now(), t: snap.t || '', by: snap.by || '', cv: snap.cv || '', ...(snap.age ? { age: snap.age } : {}) }; wantSave([isbn]); },
+    remove(isbn) { if (wantBooks()[isbn]) { delete wantCache[isbn]; wantSave([isbn]); } },
+    put(isbn, rec) { if (rec) { wantBooks()[isbn] = rec; wantSave([isbn]); } },   // 되돌리기
+  };
+  // 카드 표지 아래쪽 [＋ 빌릴 책] 버튼 (서버 카드 BookCard.astro 와 같은 마크업). 담으면 [담음]으로 늘 보인다
+  const wantInner = (on) => `${on ? MARK_SVG : PLUS_SVG}<span>${on ? '담음' : '빌릴 책'}</span>`;
+  const wantTip = (on) => (on ? '누르면 빌릴 책에서 뺍니다' : '빌릴 책에 담기');
+  window.AgeShelfWantBtn = function (isbn, title, authors, cv, age) {
+    const on = window.AgeShelfWant.has(isbn);
+    return `<button type="button" class="rd wt${on ? ' on' : ''}" data-want="${esc(isbn)}" data-t="${esc(title)}" data-by="${esc(window.AgeShelfBiblio.credits(authors))}" data-cv="${esc(cv || '')}" data-age="${esc(age ?? '')}" aria-pressed="${on}" aria-label="빌릴 책에 담기" title="${wantTip(on)}">${wantInner(on)}</button>`;
+  };
+  window.AgeShelfSyncWant = function (root = document) {
+    root.querySelectorAll('.wt[data-want]').forEach((el) => {
+      const on = window.AgeShelfWant.has(el.dataset.want);
+      el.classList.toggle('on', on); el.setAttribute('aria-pressed', String(on)); el.title = wantTip(on); el.innerHTML = wantInner(on);
+    });
+  };
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest?.('.wt[data-want]'); if (!el) return;
+    e.preventDefault();
+    const W = window.AgeShelfWant, isbn = el.dataset.want, prev = W.get(isbn), name = `<b>${esc(shortT(el.dataset.t))}</b>`;
+    if (prev) { W.remove(isbn); window.AgeShelfReadToast(`${name} 빌릴 책에서 뺐어요`, () => W.put(isbn, prev)); }
+    else { W.add(isbn, { t: el.dataset.t, by: el.dataset.by, cv: el.dataset.cv, age: Number(el.dataset.age) || 0 }); window.AgeShelfReadToast(`${name} 빌릴 책에 담았어요`, () => W.remove(isbn)); }
+  });
+  document.addEventListener('ageshelf:want', () => window.AgeShelfSyncWant());
+  document.addEventListener('DOMContentLoaded', () => window.AgeShelfSyncWant());
   // 별 5개 버튼 줄. cur 까지 채운다. cls: 줄에 붙일 클래스
   window.AgeShelfStars = function (cur, label = '') {
     return [1, 2, 3, 4, 5].map((k) => `<button type="button" class="star${k <= cur ? ' on' : ''}" data-star="${k}" aria-label="${esc(label)}별 ${k}개 · ${STAR_WORDS[k]}" title="${STAR_WORDS[k]}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${STAR_PATH}"/></svg></button>`).join('');
@@ -349,8 +396,9 @@
     const card = ov.closest('.card'), rb = card.querySelector('.rd[data-read]'), isbn = ov.dataset.isbn, R = window.AgeShelfRead;
     if (e.target.closest('.rd-x')) { closeRate(); return; }
     const prev = R.get(isbn) ? { ...R.get(isbn) } : null;
+    const W = window.AgeShelfWant, wanted = W.get(isbn);   // 별점을 주면 빌릴 책에서 빠진다(되돌리면 다시 담긴다)
     const hide = !!card.closest('[data-hide-read]');   // 읽은 책을 숨기는 목록 안인가
-    const undo = () => { prev ? R.put(isbn, prev) : R.remove(isbn); card.hidden = false; card.classList.remove('rd-out'); window.AgeShelfSyncRead(card); };
+    const undo = () => { prev ? R.put(isbn, prev) : R.remove(isbn); if (wanted) W.put(isbn, wanted); card.hidden = false; card.classList.remove('rd-out'); window.AgeShelfSyncRead(card); };
     if (e.target.closest('.rd-rm')) {
       R.remove(isbn); closeRate(); window.AgeShelfSyncRead(card);
       window.AgeShelfReadToast(`<b>${esc(shortT(rb.dataset.t))}</b> 읽은 책에서 뺐어요`, undo);
@@ -359,6 +407,7 @@
     const st = e.target.closest('.star'); if (!st) return;
     const k = Number(st.dataset.star);
     R.set(isbn, k, { t: rb.dataset.t, by: rb.dataset.by, cv: rb.dataset.cv, age: Number(rb.dataset.age) || 0 });
+    W.remove(isbn);
     closeRate(); window.AgeShelfSyncRead(card);
     if (hide && !prev) { card.classList.add('rd-out'); setTimeout(() => { if (card.classList.contains('rd-out')) card.hidden = true; }, 240); }
     window.AgeShelfReadToast(`<b>${esc(shortT(rb.dataset.t))}</b> <i>${'★'.repeat(k)}</i> ${prev ? '별점을 바꿨어요' : '내 서재에 담았어요'}`, undo);
