@@ -4,14 +4,12 @@
 //   브라우저: Base.astro 가 이 파일 원문을 head 에 넣어 window.AgeShelfBiblio 로 연다 (card.js 보다 먼저)
 // 그래서 이 파일은 export function 만 두고 다른 모듈을 가져오지 않는다.
 
-// 2026-12-23 정보나루에서 원래 ISBN이 다른 책으로 연결된 세 건.
-// 제목·저자·출판사·출판연도가 같은 상세 페이지만 연결한다. 순위와 소장 조회용 ISBN은 유지한다.
-export function naruLink(isbn, title, original) {
-  const name = String(title || '').trim();
-  if (isbn === '9788949180533' && name === '돼지의 숨바꼭질 :요리조리 열어 보는 깜짝 플랩북') return 'https://data4library.kr/bookV?seq=6408982';
-  if (isbn === '9788997366132' && name === '바닷가로 떠나요!') return 'https://data4library.kr/bookV?seq=6498474';
-  if (isbn === '9788993242300' && name === '푸루와 마법 가루 :배현주 그림책') return 'https://data4library.kr/bookV?seq=7268593';
-  return original;
+// 정보나루에서 다른 책이 열렸을 때 서지를 확인한 링크만 교정한다. 소장 조회용 ISBN은 유지한다.
+// links[목록 ISBN] = [목록 제목, 확인된 출처 ISBN, 정보나루 seq]
+export function naruLink(isbn, title, original, links) {
+  const entry = links[isbn];
+  return entry && entry[0] === String(title || '').trim()
+    ? 'https://data4library.kr/bookV?seq=' + entry[2] : original;
 }
 
 // 제목: 앞 괄호 관제는 풀어 쓰고("(코믹) 메이플스토리" → "코믹 메이플스토리"), ':' 뒤는 부제, '=' 뒤 대등 표제(영문 등)는 버린다

@@ -18,6 +18,23 @@ pwsh ./run_pipeline.ps1          # 수집(캐시) → 지표 → 태그 → 소�
 ```
 배포는 `main` 브랜치 푸시 시 GitHub Actions 가 `site/` 를 빌드해 GitHub Pages 로 올립니다.
 
+## 책 소개 갱신
+
+연령별 4개 탭에서 도서관을 설정하지 않은 사용자가 보는 순서대로 책을 고릅니다.
+기본 목록이 짧으면 인기순은 적합도 하한을 순차적으로 낮추고, 그래도 부족한 목록은 작가·시리즈당 한 권 제한을 풉니다.
+순위와 보충 조건은 `data/processed/naru_top500/rankings.csv`에 남습니다. Python의 requests와 playwright, Chrome을 사용합니다.
+
+```powershell
+python scripts/select_detail_sample.py --limit 500
+python scripts/collect_book_details.py --limit 500 --export
+```
+
+인증키는 로컬에서만 사용합니다. 조회한 원문은 ISBN별로 캐시하며 빈 소개와 조회 오류를 구분합니다.
+제목이 맞지 않으면 원본 ISBN의 소개를 제외하고 오류를 보고합니다. 제목·저자·출판사·출판연도와
+정보나루 상세 페이지를 확인한 경우에만 `site/src/data/naru-links.json`에
+`"목록 ISBN": ["목록 제목", "출처 ISBN", 정보나루 번호]`를 기록하고 다시 실행합니다.
+완료되면 `site/src/data/book-intros.json`에 제목과 소개가 저장됩니다. 빌드할 때 제목이 여전히 일치하는 상세 파일에만 소개를 추가합니다.
+
 ## 배포 데이터와 검증
 
 Node.js 22 이상을 사용합니다. `site/public/data`는 내보낸 원본입니다. `npm run build`가 끝날 때

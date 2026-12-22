@@ -1,5 +1,6 @@
 // site/에서 npm run build 후 node --test tests/catalog.test.mjs
 import { naruLink } from '../src/lib/biblio.js';
+import { addDescriptions } from '../scripts/compact.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readdir, readFile } from 'node:fs/promises';
@@ -10,11 +11,26 @@ const built = new URL('../dist/data/', import.meta.url);
 const json = async (root, name) => JSON.parse(await readFile(new URL(name, root), 'utf8'));
 const files = async folder => (await readdir(new URL(folder + '/', raw))).filter(f => f.endsWith('.json'));
 
-test('정보나루의 ISBN 충돌 세 건은 책 제목까지 일치할 때만 연결을 교정한다', async () => {
-  for (const [isbn, seq] of [['9788949180533', 6408982], ['9788997366132', 6498474], ['9788993242300', 7268593]]) {
+test('소개는 제목과 ISBN이 모두 일치하고 내용이 있을 때만 추가한다', () => {
+  const shard = {
+    a: { isbn13: 'a', title: '하나 ' }, b: { isbn13: 'b', title: '둘' },
+    c: { isbn13: 'c', title: '셋' }, d: { isbn13: 'd', title: '넷' },
+  };
+  assert.equal(addDescriptions(shard, { a: ['하나', '책 내용'], b: ['다른 책', '잘못된 내용'], c: ['셋', ' '] }), 1);
+  assert.equal(shard.a.description, '책 내용');
+  for (const k of ['b', 'c', 'd']) assert.equal('description' in shard[k], false);
+});
+
+test('정보나루의 ISBN 충돌은 책 제목까지 일치할 때만 연결을 교정한다', async () => {
+  const links = await json(new URL('../src/data/', import.meta.url), 'naru-links.json');
+  for (const [isbn, [title, source, seq]] of Object.entries(links)) {
     const book = (await json(raw, 'books/' + isbn.slice(-3) + '.json'))[isbn];
-    assert.equal(naruLink(isbn, book.title, book.detail), 'https://data4library.kr/bookV?seq=' + seq);
-    assert.equal(naruLink(isbn, '다른 제목', book.detail), book.detail);
+    assert.equal(book.title.trim(), title);
+    assert.match(source, /^97[89]\d{10}$/);
+    assert.notEqual(source, isbn);
+    assert.ok(Number.isSafeInteger(seq) && seq > 0);
+    assert.equal(naruLink(isbn, book.title, book.detail, links), 'https://data4library.kr/bookV?seq=' + seq);
+    assert.equal(naruLink(isbn, '다른 제목', book.detail, links), book.detail);
   }
 });
 
@@ -31,6 +47,8 @@ test('모든 도서관 소장 목록과 책 상세 정보가 원본과 같다', 
   const libs = await files('libs');
   assert.deepEqual(codes, libs.sort().map(f => f.slice(0, -5)));
   const details = new Map();
+  const intros = await json(new URL('../src/data/', import.meta.url), 'book-intros.json');
+  let introCount = 0;
   let pairs = 0, reverse = 0, books = 0;
   for (const folder of ['books', 'libs']) {
     for (const name of await files(folder)) {
@@ -43,6 +61,13 @@ test('모든 도서관 소장 목록과 책 상세 정보가 원본과 같다', 
         assert.deepEqual(Object.keys(after), Object.keys(before), path);
         for (const [isbn, book] of Object.entries(after)) {
           if (typeof book.libs === 'string') book.libs = unpack(book.libs, codes);
+          const entry = intros[isbn];
+          if (entry && entry[0] === book.title.trim()) {
+            assert.ok(entry[1].trim().length > 0);
+            assert.equal(book.description, entry[1], isbn);
+            delete book.description;
+            introCount++;
+          }
           assert.deepEqual(book, before[isbn], path + ' ' + isbn);
           details.set(isbn, book.detail);
           reverse += book.libs.length;
@@ -52,6 +77,8 @@ test('모든 도서관 소장 목록과 책 상세 정보가 원본과 같다', 
     }
   }
   assert.equal(pairs, reverse);
+  assert.equal(introCount, Object.keys(intros).length);
+  t.diagnostic('책 소개 원문 대조 ' + introCount + '건');
   let links = 0;
   for (const name of await files('index')) {
     const path = 'index/' + name;

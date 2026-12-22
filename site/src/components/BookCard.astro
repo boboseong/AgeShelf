@@ -1,5 +1,6 @@
 ---
 import meta from '../data/meta.json';
+import naruLinks from '../data/naru-links.json';
 import { SITE_BASE } from '../config';
 import { naruLink, splitTitle, credits, pubYear } from '../lib/biblio.js';
 import Cover from './Cover.astro';
@@ -60,6 +61,6 @@ const byline = [credits(b.authors), [pub, pubYear(b.year)].filter(Boolean).join(
       {more.a > 0 && author && <button type="button" class="grp-more" data-g="au" data-v={author} title={`${author}의 책만 보기`}>같은 작가 책 +{more.a}권</button>}
       {more.s > 0 && series && <button type="button" class="grp-more" data-g="ser" data-v={series} title={`“${series}” 시리즈만 보기`}>같은 시리즈 +{more.s}권</button>}
     </span>}
-    <span class="acts links"><button type="button" class="act" data-act="lib" data-isbn={b.isbn13} data-title={b.title} hidden aria-disabled="true" title="나이별 목록에서 도서관을 고르면 켜집니다">도서관</button>{b.detail && <a class="act" data-act="naru" href={naruLink(b.isbn13, b.title, b.detail)} target="_blank" rel="noopener" title="도서관 정보나루에서 책 정보 보기">정보나루 ↗</a>}<a class="act" href={`https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=${b.isbn13}`} target="_blank" rel="noopener" title="알라딘에서 책 정보 보기">알라딘 ↗</a></span>
+    <span class="acts links"><button type="button" class="act" data-act="lib" data-isbn={b.isbn13} data-title={b.title} hidden aria-disabled="true" title="나이별 목록에서 도서관을 고르면 켜집니다">도서관</button>{b.detail && <a class="act" data-act="naru" href={naruLink(b.isbn13, b.title, b.detail, naruLinks)} target="_blank" rel="noopener" title="도서관 정보나루에서 책 정보 보기">정보나루 ↗</a>}<a class="act" href={`https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=${b.isbn13}`} target="_blank" rel="noopener" title="알라딘에서 책 정보 보기">알라딘 ↗</a></span>
   </div>
 </div>

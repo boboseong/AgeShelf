@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
 // 책 상세: /b/?isbn=9788912345678 → public/data/books/NNN.json 조각을 읽어 그린다.
-// 위에서 아래로 "우리 아이 나이에 맞나(요약·막대) → 어떤 책인가(태그) → 우리 동네에 있나(소장 도서관)", 숫자는 접어 둔다.
+// 제목과 나이 요약 아래에 책 소개를 두고, 숫자는 접어 둔다.
 const profAges: number[] = meta.profile_ages;
 const barAges: number[] = (meta as any).bar_ages ?? profAges.filter((a: number) => a <= 10);   // 막대·표는 1~10세만 (점수 계산은 profAges 전체)
 const labels: Record<string, string> = (meta as any).labels ?? {};
@@ -38,6 +38,15 @@ const topics: string[] = (meta as any).topics ?? [];
     .bd-sum p b { color:var(--accent2); }
     .bd-sum p b.fit { color:var(--accent); }
     .bd-sum .badges { margin-top:8px; }
+    .bd-head:has(.bd-intro) { grid-template-rows:auto 1fr auto; grid-template-areas:"cover info" "cover sum" "cover intro"; }
+    .bd-intro { grid-area:intro; min-width:0; margin-top:4px; border-top:1px solid var(--line); padding-top:12px; }
+    .bd-intro-title { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; }
+    .bd-intro-title a { color:var(--accent2); font-size:13px; padding:3px 0; }
+    .bd-intro-title a:hover, .bd-intro button:hover { text-decoration:underline; text-underline-offset:3px; }
+    .bd-intro p { margin:6px 0 0; font-size:15px; line-height:1.75; overflow-wrap:anywhere; white-space:pre-line; }
+    .bd-intro button { display:flex; align-items:center; gap:6px; color:var(--accent2); font:inherit; font-weight:600; font-size:14px; cursor:pointer; padding:6px 6px 6px 0; min-height:36px; margin:2px 0 -6px; background:none; border:0; }
+    .bd-intro button::after { content:''; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
+    .bd-intro button[aria-expanded="true"]::after { transform:translateY(2px) rotate(225deg); }
     /* 나이별 막대 */
     .bd-bars { display:flex; align-items:flex-end; gap:4px; height:140px; margin-top:12px; }
     .bd-bars i { flex:1; background:#d8d3c8; border-radius:3px 3px 0 0; min-height:3px; }
@@ -96,6 +105,7 @@ const topics: string[] = (meta as any).topics ?? [];
     @media (max-width:560px) {
       .bd-card { padding:14px 12px; }
       .bd-head { grid-template-columns:84px minmax(0,1fr); grid-template-areas:"cover info" "sum sum"; column-gap:12px; }
+      .bd-head:has(.bd-intro) { grid-template-areas:"cover info" "cover sum" "intro intro"; }
       .bd-cover .cover { width:84px; height:116px; }
       .bd-info h2 { font-size:19px; }
       .bd-sum p { font-size:15px; }
@@ -134,6 +144,35 @@ const topics: string[] = (meta as any).topics ?? [];
     }
     // 선택한 도서관이 이 책을 가졌나 (없으면 표지 아래 정보나루 표시). 도서관을 안 골랐으면 undefined
     function heldBy(b) { const lib = window.AgeShelfLib.get(); return lib ? b.libs?.includes(lib.code) : undefined; }
+
+    function renderIntro(b) {
+      const host = document.getElementById('intro');
+      if (!host) return;
+      const text = host.querySelector('p');
+      const chars = Array.from(b.description);
+      if (chars.length <= 200) {
+        text.textContent = b.description;
+        return;
+      }
+      const preview = chars.slice(0, 200).join('') + '…';
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-controls', text.id);
+      function show(expanded) {
+        text.textContent = expanded ? b.description : preview;
+        toggle.textContent = expanded ? '접기' : '더보기';
+        toggle.setAttribute('aria-expanded', String(expanded));
+      }
+      toggle.addEventListener('click', () => {
+        const collapse = toggle.getAttribute('aria-expanded') === 'true';
+        show(!collapse);
+        if (collapse && toggle.getBoundingClientRect().top < document.querySelector('header').getBoundingClientRect().bottom) {
+          toggle.scrollIntoView({ block: 'center' });
+        }
+      });
+      show(false);
+      host.append(toggle);
+    }
 
     function render(b) {
       const { main, sub } = splitTitle(b.title);
@@ -177,6 +216,12 @@ const topics: string[] = (meta as any).topics ?? [];
           <div class="badges">${tagChips(b)}</div>
           ${heldBy(b) === false ? `<p class="bd-note">${esc(window.AgeShelfLib.get().name)} 소장 정보가 없어요.</p>` : ''}
         </div>
+        ${b.description ? `<section class="bd-intro" id="intro" aria-labelledby="introTitle">
+            <div class="bd-intro-title"><h3 id="introTitle">책 소개</h3>
+              ${b.detail ? `<a href="${esc(b.detail)}" target="_blank" rel="noopener" aria-label="도서관 정보나루에서 책 상세 보기 (새 창)">도서관 정보나루 ↗</a>` : ''}
+            </div>
+            <p id="introText"></p>
+        </section>` : ''}
       </section>
       <section class="bd-card bd-read" id="readBox"></section>
       <section class="bd-card bd-prof">
@@ -195,7 +240,8 @@ const topics: string[] = (meta as any).topics ?? [];
           <p class="bd-note">대출은 실제 건수이고, 막대는 나이마다 회원 수가 다른 것을 보정한 비중이라 가장 높은 나이가 다를 수 있습니다. 종합 점수 –\u2060는 그 나이 인기·적합도순 목록의 후보가 아니라는 뜻입니다.</p>
         </details>
       </section>
-      <p class="bd-foot">ISBN ${esc(b.isbn13)}${b.detail ? ` · <a href="${esc(b.detail)}" target="_blank" rel="noopener">정보나루 도서 상세 ↗</a>` : ''} · <a href="${base}/about#terms">계산 방식 →</a></p>`;
+      <p class="bd-foot">ISBN ${esc(b.isbn13)}${b.detail && !b.description ? ` · <a href="${esc(b.detail)}" target="_blank" rel="noopener">정보나루 도서 상세 ↗</a>` : ''} · <a href="${base}/about#terms">계산 방식 →</a></p>`;
+      renderIntro(b);
       paintRead(b);
       renderHoldings(b.libs, b).catch(() => {
         document.getElementById('holdList').textContent = '소장 정보를 불러오지 못했습니다. 새로고침해 주세요.';

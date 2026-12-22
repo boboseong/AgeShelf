@@ -6,6 +6,21 @@ import { expandIds, norm } from '../public/js/catalog.js';
 const read = async file => JSON.parse(await readFile(file, 'utf8'));
 const write = (file, obj) => writeFile(file, JSON.stringify(obj));
 const jsonFiles = async dir => (await readdir(dir)).filter(f => f.endsWith('.json')).sort();
+const introFile = new URL('../src/data/book-intros.json', import.meta.url);
+
+// 소개는 해당 ISBN의 제목도 일치해야 한다. 기존 상세 파일에만 추가해 목록의 전송량은 유지한다.
+export function addDescriptions(shard, intros) {
+  let added = 0;
+  for (const book of Object.values(shard)) {
+    const entry = intros[book.isbn13];
+    if (!entry) continue;
+    const [title, description] = entry;
+    if (title !== book.title.trim() || !description?.trim()) continue;
+    book.description = description;
+    added++;
+  }
+  return added;
+}
 
 function recordNaru(map, book) {
   const seq = /^https:\/\/data4library\.kr\/bookV\?seq=(\d+)$/.exec(book.detail)?.[1];
@@ -28,15 +43,26 @@ export function devIndex({ server }) {
     }
     return map;
   }
-  let pending;
+  let pending, descriptions;
+  server.watcher.on('change', path => {
+    if (resolve(path) === fileURLToPath(introFile)) descriptions = null;
+  });
   server.middlewares.use(async (req, res, next) => {
     const file = req.url?.match(/\/data\/index\/(\d+\.json)(?:\?|$)/)?.[1];
-    if (!file) return next();
+    const bookFile = req.url?.match(/\/data\/books\/((?:\d{3}|xxx)\.json)(?:\?|$)/)?.[1];
+    if (!file && !bookFile) return next();
     try {
+      if (bookFile) {
+        const shard = await read(join(root, 'books', bookFile));
+        addDescriptions(shard, await (descriptions ??= read(introFile)));
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(shard));
+        return;
+      }
       const index = await ageIndex(join(root, 'index', file), await (pending ??= links()));
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify(index));
-    } catch (err) { pending = null; next(err); }
+    } catch (err) { pending = descriptions = null; next(err); }
   });
 }
 
@@ -68,9 +94,12 @@ async function holdings(root) {
   const col = new Map(codes.map((id, i) => [id, i]));
   // 도서관 디렉터리에서 빠진 코드도 있으므로 실제 소장 파일명 기준으로 정렬한다.
   const masks = new Map(), naru = new Map();
+  const intros = await read(introFile);
+  let added = 0;
   let pairs = 0;
   for (const name of await jsonFiles(books)) {
     const path = join(books, name), shard = await read(path);
+    added += addDescriptions(shard, intros);
     for (const book of Object.values(shard)) {
       recordNaru(naru, book);
       if (!book.libs.length) continue;
@@ -106,7 +135,7 @@ async function holdings(root) {
     await write(path, { n, bits: bits.toString('base64') });
   }
   if (pairs !== count) throw new Error('소장 건수 불일치');
-  return { pairs, libraries: codes.length, heldBooks: ids.length };
+  return { pairs, libraries: codes.length, heldBooks: ids.length, added };
 }
 
 function encodePositions(list) {
@@ -179,6 +208,7 @@ export async function compact({ dir, logger }) {
   if (dist !== resolve('dist')) throw new Error('예상하지 못한 배포 경로 ' + dist);
   const root = join(dist, 'data');
   const info = await holdings(root);
+  logger.info('책 소개 ' + info.added + '권 반영');
   await search(root);
   logger.info('소장 쌍 ' + info.pairs + ', 도서관 ' + info.libraries + ', 소장 도서 ' + info.heldBooks + '권 압축 완료');
 }
