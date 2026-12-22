@@ -137,7 +137,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     $('#shExport').addEventListener('click', () => {
       const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([R.exportText()], { type: 'application/json' })); a.download = `ageshelf-읽은책-${ymd}.json`;
+      a.href = URL.createObjectURL(new Blob([R.exportText()], { type: 'application/json' })); a.download = `아이의서재-읽은책-${ymd}.json`;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
     $('#shImport').addEventListener('click', () => $('#shFile').click());
