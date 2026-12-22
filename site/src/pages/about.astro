@@ -90,7 +90,7 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
       <dt>인기순</dt>
       <dd>
         그 나이 대출 건수순이고, 나이 페이지를 열면 처음 보이는 목록입니다. 연령 적합도 20% 미만인 책(주로 더 크거나 어린 아이들이 보는 책)은 뺍니다.
-        {years.length > 0 && <>연도 버튼으로 <b>그 해에 그 나이 아이들이 빌린 순서</b>({years[years.length - 1]}~{years[0]}년, 그 해 대출 {yearMin}건 이상)를 볼 수 있고, 카드마다 그 책의 연도별 순위와 전년 대비 변동이 함께 나옵니다. ▲▼는 전년보다 오르고 내린 순위, "새로 진입"은 전년에는 순위 밖이던 책이고, 연도별 순위 칸의 –는 그 해 순위 밖(그 해 대출 {yearMin}건 미만 또는 1,000위 밖)입니다.</>}
+        {years.length > 0 && <>연도 버튼으로 <b>그 해에 그 나이 아이들이 빌린 순서</b>({years[years.length - 1]}~{years[0]}년, 그 해 대출 {yearMin}건 이상)를 볼 수 있고, 카드마다 그 책의 연도별 순위와 전년 대비 변동이 함께 나옵니다. ▲▼는 전년보다 오르고 내린 순위, "새로 진입"은 전년에는 순위 밖이던 책이고, 연도별 순위 칸의 –&#8288;는 그 해 순위 밖(그 해 대출 {yearMin}건 미만 또는 1,000위 밖)입니다.</>}
       </dd>
       <dt>인기·적합도순</dt>
       <dd>종합 점수(연령 적합도 + 인기)가 높은 순서대로 보여 줍니다. 그 나이에 많이 빌리면서 빌린 아이들 나이도 그 나이에 가까운 책이 위로 옵니다. 종합 점수는 책 상세의 "나이별 숫자 보기"에서 볼 수 있습니다.</dd>
@@ -136,7 +136,7 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
         <dd>
           도서관 {Number(holdings.n_libs).toLocaleString()}곳의 소장 정보로 "이 도서관에 있는 책만" 볼 수 있고, 내 주변 도서관도 찾아 줍니다.
           {fullNames}은 거의 모든 책{partRegions.length > 0 && `, 그 밖의 ${partRegions.length}개 시도는 인기·적합도순 상위 ${partN.toLocaleString()}권`}의 소장 정보가 있습니다.
-          도서관을 고르면 책 표지 아래 <b>도서관</b> 버튼으로 그 도서관 홈페이지의 검색 결과를 바로 열 수 있습니다. <b>알라딘</b> 버튼은 책소개와 미리보기가 있는 알라딘 상품 페이지로 이어집니다.
+          도서관을 고르면 책마다 <b>도서관</b> 버튼이 생겨 그 도서관 홈페이지의 검색 결과를 바로 열 수 있습니다. <b>알라딘</b> 버튼은 책소개와 미리보기가 있는 알라딘 상품 페이지로 이어집니다.
         </dd>
       </>}
       <dt>검색과 책 상세</dt>
@@ -169,6 +169,7 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
 
 <style>
   section { margin:0 0 28px; scroll-margin-top:120px; }
+  section:last-child { margin-bottom:0; }
   h3 { font-size:17px; margin:0 0 10px; letter-spacing:-0.01em; }
   .lead, section > p { font-size:15px; color:#3d3a34; margin:0 0 10px; max-width:760px; }
   .toc { display:flex; flex-wrap:wrap; gap:6px; margin:16px 0 28px; }
@@ -181,8 +182,11 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
   dd a { color:var(--accent2); }
   .small dt { font-size:14px; }
   .small dd, p.small { font-size:13px; }
-  .example { display:grid; grid-template-columns:220px 1fr; gap:16px; align-items:center; max-width:760px; padding:14px 16px; background:#fff; border:1px solid var(--line); border-radius:12px; }
+  .example { display:grid; grid-template-columns:220px 1fr; gap:16px; align-items:center; max-width:760px; padding:14px 16px; background:#fff; border:1px solid var(--line); border-radius:8px; }
   .example .bars { height:56px; }
   .example p { margin:0; font-size:13px; color:#3d3a34; }
-  @media (max-width:560px) { .example { grid-template-columns:1fr; } }
+  @media (max-width:560px) {
+    section { scroll-margin-top:156px; }   /* 휴대폰은 머리글이 세 줄이라 더 높다 */
+    .example { grid-template-columns:1fr; }
+  }
 </style>

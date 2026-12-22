@@ -2,6 +2,7 @@
 (function () {
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const Q36 = '0123456789abcdefghijklmnopqrstuvwxyz';
+  const DOT = '\u00a0· ';   // 구분점은 앞말에 붙인다 — 줄이 "·"로 시작하지 않게 (BookCard.astro 도 같다)
   const SHAPES = ['대칭', '더 큰 아이 쪽으로 넓음', '더 어린 아이부터 봄'];
   function centLabel(pct) { return pct >= 80 ? '딱 맞음' : pct >= 50 ? '잘 맞음' : pct >= 30 ? '가장자리' : '다른 나이 책'; }
   // 비중 10자(1~10세, 0~35) → 숫자 배열 (그 안의 최고점 대비 %)
@@ -22,17 +23,18 @@
   // hy: 순위 이력이 있는 연도들. 전년이 그 안에 없으면(자료의 첫 해) 변동 없이 순위만 적는다
   function yearChange(b, year, pos, hy) {
     if (!b.yrk) return '';
-    const whole = b.yrk !== pos ? `전체 ${b.yrk}위 ` : '';
-    if (!hy.includes(year - 1)) return whole ? ` · ${whole.trim()}` : '';
-    if (!b.yp) return ` · ${whole}<span class="chg new" title="${year - 1}년에는 순위 밖 (그 해 대출 30건 미만 또는 1,000위 밖)">새로 진입</span>`;
+    const whole = b.yrk !== pos ? `<span>전체 ${b.yrk}위</span>` : '';
+    if (!hy.includes(year - 1)) return whole ? DOT + whole : '';
+    const head = DOT + (whole ? `${whole} ` : '');
+    if (!b.yp) return `${head}<span class="chg new" title="${year - 1}년에는 순위 밖 (그 해 대출 30건 미만 또는 1,000위 밖)">새로 진입</span>`;
     const d = b.yp - b.yrk, tip = `${year - 1}년 ${b.yp}위 → ${year}년 ${b.yrk}위`;
-    return ` · ${whole}<span class="chg ${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}" title="${tip}">${d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '–'}</span>`;
+    return `${head}<span class="chg ${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}" title="${tip}">${d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '–'}</span>`;
   }
   // 연도별 순위 줄: 이 책(다른 판 포함)의 해마다 순위. b.yh 는 hy 와 같은 순서의 순위 배열(0 = 그 해 순위 밖), 보고 있는 해는 강조
   function yearHist(b, year, hy) {
     if (!b.yrk || !b.yh) return '';
-    // 한 줄에 최대 6칸(연도가 더 많으면 다음 줄로). 네 자리 순위(1000위)는 좁은 카드에서 칸을 넘지 않게 작은 글씨(w4)
-    return `<div class="yhist" role="group" aria-label="연도별 순위" style="--yn:${Math.min(hy.length, 6)}">${hy.map((y, k) => {
+    // 한 줄에 최대 5칸(연도가 더 많으면 다음 줄로). 네 자리 순위(1000위)는 좁은 카드에서 칸을 넘지 않게 작은 글씨(w4)
+    return `<div class="yhist" role="group" aria-label="연도별 순위" style="--yn:${Math.min(hy.length, 5)}">${hy.map((y, k) => {
       const r = b.yh[k];
       return `<span class="yh${y === year ? ' on' : ''}${r ? (r >= 1000 ? ' w4' : '') : ' out'}" title="${y}년 ${r ? `${r}위` : '순위 밖 (그 해 대출 30건 미만 또는 1,000위 밖)'}"><i>${y}</i>${r ? `${r}위` : '–'}</span>`;
     }).join('')}</div>`;
@@ -46,12 +48,12 @@
     const rate = Number(b.plr).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const eds = b.pln > 1 ? `(판 ${b.pln}개 합)` : '';
     const tip = `${span} ${ageLabel} 대출 ${Number(b.pll).toLocaleString()}건(대출순 ${Number(b.plk).toLocaleString()}위) ÷ (소장 도서관 ${Number(b.plb).toLocaleString()}곳${eds} × ${ys.length}년) × 100 · 연령 적합도 ${pct}%`;
-    return `#${pos} · 100곳당 연 <b title="${esc(tip)}">${rate}회</b>${b.plo !== pos ? ` · 전체 ${b.plo}위` : ''} · 소장 ${Number(b.plb).toLocaleString()}곳${b.plx ? ' <span title="소장 150곳 미만 희귀 도서: 3년 모두 대출이 잡힌 책만 실었습니다">(희귀)</span>' : ''}`;
+    return `#${pos}${DOT}<span title="${esc(tip)}">100곳당 연 <b>${rate}회</b></span>${b.plo !== pos ? `${DOT}<span>전체 ${b.plo}위</span>` : ''}${DOT}<span>소장 ${Number(b.plb).toLocaleString()}곳${b.plx ? '\u00a0<span title="소장 150곳 미만 희귀 도서: 3년 모두 대출이 잡힌 책만 실었습니다">(희귀)</span>' : ''}</span>`;
   }
   // 연령 적합도를 짧은 말로: 50% 이상은 "3세에 딱 맞음", 그 아래는 숫자
   function fitWord(pct, ageLabel) {
     const t = `연령 적합도 ${pct}%`;
-    return pct >= 50 ? `<span title="${t}">${esc(ageLabel)}에 ${centLabel(pct)}</span>` : `${esc(ageLabel)} 적합도 ${pct}%`;
+    return pct >= 50 ? `<span title="${t}">${esc(ageLabel)}에 ${centLabel(pct)}</span>` : `<span>${esc(ageLabel)} 적합도 ${pct}%</span>`;
   }
   const loansWord = (n, ageLabel) => `<span title="${esc(ageLabel)} 대출 ${Number(n).toLocaleString()}건">${Number(n).toLocaleString()}번 빌림</span>`;
   // 카드 배지: 최대 3개 = 형태 1 + 주제 2 (고른 주제가 먼저). 나이 구간 배지는 2026-12-16 사용자 결정으로 없앰.
@@ -70,13 +72,14 @@
     return out.length ? `<div class="badges">${out.join('')}</div>` : '';
   };
   // 카드 제목·저자 줄: 책 상세와 같은 규칙(src/lib/biblio.js — 서버 카드 BookCard.astro 와 같은 마크업)
-  // 제목은 앞 괄호 관제를 풀고 ':' 뒤 부제를 작은 한 줄로, 저자는 "이름 역할" 꼴로 정리, 출판사는 상세처럼 정리한 이름(pn). 빈 칸은 · 없이 뺀다
+  // 제목은 앞 괄호 관제를 풀고 ':' 뒤 부제를 작은 한 줄로, 저자는 "이름 역할" 꼴로 정리, 출판사는 상세처럼 정리한 이름(pn), 연도는 온전한 네 자리만. 빈 칸은 · 없이 뺀다
   window.AgeShelfTitle = function (raw) {
     const { main, sub } = window.AgeShelfBiblio.splitTitle(raw);
     return `<div class="title">${esc(main)}</div>${sub ? `<div class="tsub">${esc(sub)}</div>` : ''}`;
   };
   window.AgeShelfByline = function (authors, pub, year) {
-    return [window.AgeShelfBiblio.credits(authors), pub, String(year ?? '').trim()].filter(Boolean).map(esc).join(' · ');
+    const by = [/정보 없음/.test(pub) ? '' : pub, window.AgeShelfBiblio.pubYear(year)].filter(Boolean).join('\u00a0·\u00a0');   // "출판사 · 연도"는 한 덩어리로 — 연도만 다음 줄에 떨어지지 않게
+    return [window.AgeShelfBiblio.credits(authors), by].filter(Boolean).map(esc).join(DOT);
   };
   window.AgeShelfCard = function (b, opts) {
     const { rank, age, ageLabel, profAges, base = '', topics = [], sortBy = 'fit', more = null, year = 0, histYears = [], plYears = [], active = {} } = opts;
@@ -87,20 +90,20 @@
     const pct = Math.floor((b.ce ?? 0) * 100);
     const tp = Array.isArray(b.tp) ? b.tp : topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
     const href = `${base}/b/?isbn=${esc(b.i)}`;
-    const line = year   // 연도별 대출순: 그 해 대출 건수와 전년 대비 순위 변동
-      ? `#${rank} · ${year}년 <b title="${year}년 ${esc(ageLabel)} 대출 ${Number(b.yl).toLocaleString()}건">${Number(b.yl).toLocaleString()}번</b> 빌림${yearChange(b, year, rank, histYears)}${Number(b.yr) === year ? ` · <span class="newbook" title="${year}년에 나온 책이라 그 해 대출이 일부만 잡혔습니다">${year}년 신간</span>` : ''}`
+    const line = year   // 연도별 대출순: 그 해 대출 건수와 전년 대비 순위 변동 (어느 해인지는 위의 기간 칩과 목록 위 줄에 있어 줄마다 되풀이하지 않는다)
+      ? `#${rank}${DOT}<span title="${year}년 ${esc(ageLabel)} 대출 ${Number(b.yl).toLocaleString()}건"><b>${Number(b.yl).toLocaleString()}번</b> 빌림</span>${yearChange(b, year, rank, histYears)}${Number(b.yr) === year ? `${DOT}<span class="newbook" title="${year}년에 나온 책이라 그 해 대출이 일부만 잡혔습니다">신간</span>` : ''}`
       : sortBy === 'perlib' && b.plb   // 도서관당 대출: 소장 도서관 100곳당 연 대출
       ? perlibLine(b, rank, ageLabel, plYears, pct)
       : sortBy === 'cent'   // 연령 적합도순: 정렬 기준인 적합도를 굵게
-      ? `#${rank} · 연령 적합도 <b>${pct}%</b> · ${loansWord(b.ln, ageLabel)}`
+      ? `#${rank}${DOT}<span>연령 적합도 <b>${pct}%</b></span>${DOT}${loansWord(b.ln, ageLabel)}`
       : sortBy === 'popular'   // 인기순(전체 기간): 대출 건수를 굵게
-      ? `#${rank} · <b>${loansWord(b.ln, ageLabel)}</b> · ${fitWord(pct, ageLabel)}`
-      : `#${rank} · ${fitWord(pct, ageLabel)} · ${loansWord(b.ln, ageLabel)}`;   // 인기·적합도순: 종합 점수 숫자는 카드에 싣지 않는다(상세·/about 에만)
+      ? `#${rank}${DOT}<b>${loansWord(b.ln, ageLabel)}</b>${DOT}${fitWord(pct, ageLabel)}`
+      : `#${rank}${DOT}${fitWord(pct, ageLabel)}${DOT}${loansWord(b.ln, ageLabel)}`;   // 인기·적합도순: 종합 점수 숫자는 카드에 싣지 않는다(상세·/about 에만)
     return `<div class="card${b.rd ? ' isread' : ''}" data-isbn="${esc(b.i)}">
       ${window.AgeShelfCover(b.cv, href)}${window.AgeShelfCvActs(b.i, b.t, b.au, b.cv, age, b.rd)}
       <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div><div class="rank">${line}</div></a>
       ${year ? yearHist(b, year, histYears) : ''}${window.AgeShelfBadges(b.fm, b.pic, tp, topics, active)}
-      <a href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a></div>${groupLinks(b, more)}</div>`;
+      <a class="prof" href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a></div>${groupLinks(b, more)}</div>`;
   };
   // 카드 표지 칸: 카드 왼쪽 세로를 꽉 채우는 칸(.cv). 표지는 비율 그대로 칸을 꽉 채우고 넘치는 쪽(주로 좌우)을 자른다(CSS object-fit:cover).
   // 표지 없는 책은 같은 크기의 빈 칸. 서버 카드 BookCard.astro 와 같은 마크업
@@ -120,7 +123,7 @@
     const out = [];
     if (more && more.a > 0 && b.an) out.push(`<button type="button" class="grp-more" data-g="au" data-v="${esc(b.an)}" title="${esc(b.an)}의 책만 보기">같은 작가 책 +${more.a}권</button>`);
     if (more && more.s > 0 && b.sn) out.push(`<button type="button" class="grp-more" data-g="ser" data-v="${esc(b.sn)}" title="“${esc(b.sn)}” 시리즈만 보기">같은 시리즈 +${more.s}권</button>`);
-    return `<div class="grp">${out.join('')}${window.AgeShelfActs(b.i, b.t, undefined, true)}</div>`;
+    return `<div class="grp">${out.length ? `<span class="grps">${out.join('')}</span>` : ''}${window.AgeShelfActs(b.i, b.t, undefined, true)}</div>`;
   }
   // 선택한 도서관 (localStorage). {code, name, region}
   const LIB_KEY = 'ageshelf.lib';
@@ -194,7 +197,7 @@
   };
   window.AgeShelfToast = function (msg) {
     let el = document.getElementById('copyToast');
-    if (!el) { el = document.createElement('div'); el.id = 'copyToast'; el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#333;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;z-index:99;opacity:.95;max-width:90vw'; document.body.appendChild(el); }
+    if (!el) { el = document.createElement('div'); el.id = 'copyToast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     el.textContent = msg; el.hidden = false;
     clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 3500);
   };
@@ -236,7 +239,7 @@
   });
   // ── 읽은 책 (PLAN 12): 브라우저(localStorage)에만 남는 기록. 별점(1~5)을 줘야 읽은 책이 된다 — 별점 없는 읽은 책은 없다.
   // 저장 꼴 { v:1, books: { isbn: { r 별점, at 읽은 때(ms), t 제목 원문, by 저자 표기, cv 표지 주소, age 담을 때 보던 나이, memo 한 줄 메모 } } }
-  // 바뀌면 document 에 'ageshelf:read' 이벤트(머리글 권수·목록 위 한 줄·내 서재가 듣는다). 다른 탭에서 바뀐 것도 storage 이벤트로 따라간다
+  // 바뀌면 document 에 'ageshelf:read' 이벤트(머리글 권수·목록 위 한 줄·내 책이 듣는다). 다른 탭에서 바뀐 것도 storage 이벤트로 따라간다
   const READ_KEY = 'ageshelf.read';
   const STAR_WORDS = ['', '별로였어요', '그저 그랬어요', '괜찮았어요', '좋아했어요', '또 읽어 달래요'];
   const STAR_PATH = 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z';
@@ -374,14 +377,14 @@
     ov.innerHTML = `<button type="button" class="rd-x">취소</button>
       <div class="rd-q">아이가 얼마나 좋아했나요?</div>
       <div class="rd-stars" role="group" aria-label="별점">${window.AgeShelfStars(cur)}</div>
-      <div class="rd-h">${cur ? '별을 눌러 별점을 바꿀 수 있어요 · <button type="button" class="rd-rm">읽은 책에서 빼기</button>' : '별을 누르면 읽은 책으로 내 서재에 담겨요'}</div>`;
+      <div class="rd-h">${cur ? '별을 눌러 별점을 바꿀 수 있어요 · <button type="button" class="rd-rm">읽은 책에서 빼기</button>' : '별을 누르면 읽은 책에 담겨요'}</div>`;
     card.appendChild(ov); card.classList.add('rating'); rateCard = card;
     ov.querySelector('.star')?.focus({ preventScroll: true });
   }
   // 아래쪽 알림 띠 + 되돌리기
   window.AgeShelfReadToast = function (html, undo) {
     let el = document.getElementById('readToast');
-    if (!el) { el = document.createElement('div'); el.id = 'readToast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    if (!el) { el = document.createElement('div'); el.id = 'readToast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     el.innerHTML = `<span>${html}</span>${undo ? '<button type="button">되돌리기</button>' : ''}`;
     el.hidden = false;
     const b = el.querySelector('button'); if (b) b.onclick = () => { el.hidden = true; undo(); };
@@ -411,7 +414,7 @@
     W.remove(isbn);
     closeRate(); window.AgeShelfSyncRead(card);
     if (hide && !prev) { card.classList.add('rd-out'); setTimeout(() => { if (card.classList.contains('rd-out')) card.hidden = true; }, 240); }
-    window.AgeShelfReadToast(`<b>${esc(shortT(rb.dataset.t))}</b> <i>${'★'.repeat(k)}</i> ${prev ? '별점을 바꿨어요' : '내 서재에 담았어요'}`, undo);
+    window.AgeShelfReadToast(`<b>${esc(shortT(rb.dataset.t))}</b> <i>${'★'.repeat(k)}</i> ${prev ? '별점을 바꿨어요' : '읽은 책에 담았어요'}`, undo);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRate(); });
   document.addEventListener('DOMContentLoaded', () => window.AgeShelfSyncRead());
