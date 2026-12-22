@@ -130,6 +130,7 @@ const topics: string[] = (meta as any).topics ?? [];
       const elig = (i) => b.elig != null ? ((b.elig >> i) & 1) === 1 : (obs[i] && (cents[i] ?? 0) >= centMin && loans[i] >= minLoans);
       // 가장 잘 맞는 나이: 비중(막대)이 가장 큰 나이 ~ 적합도가 가장 큰 나이 (같으면 한 칸). 1~13세 전체에서 찾는다
       const argmax = (arr) => arr.reduce((bi, v, i) => (obs[i] && (bi < 0 || v > arr[bi]) ? i : bi), -1);
+      window.__bookTitled = true; document.dispatchEvent(new CustomEvent('ageshelf:booktitle'));   // 방문 통계(src/lib/analytics.ts)가 책 이름으로 남게
       const iBar = argmax(prof), iFit = argmax(cents);
       const has = iBar >= 0 && iFit >= 0;
       const lo = has ? Math.min(iBar, iFit) : -1, hi = has ? Math.max(iBar, iFit) : -1;
