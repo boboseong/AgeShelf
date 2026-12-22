@@ -136,22 +136,23 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     #pubSelect { padding:5px 8px; border:1px solid var(--line); border-radius:8px; font-size:12px; max-width:260px; }
     /* ── 읽은 책 (PLAN 12) ── 카드 표지 위 [✓ 읽었어요] 버튼, 별점 덮개, 알림 띠, 머리글 '내 서재' */
     .card { position:relative; }
-    /* 터치 화면은 연한 체크만(글자는 접어 둠), 마우스 화면은 아래 hover 규칙대로 카드에 마우스가 올 때만 [✓ 읽었어요]가 뜬다. 읽은 책(.on)·예시(.show)는 늘 펼친 꼴 */
-    .rd { position:absolute; top:7px; left:7px; z-index:1; display:inline-flex; align-items:center; height:26px; min-width:26px; justify-content:center; padding:0 6px; border:0; border-radius:999px; background:rgba(255,255,255,.72); color:#8a857b; font:inherit; font-size:12px; font-weight:600; line-height:1; white-space:nowrap; box-shadow:0 1px 2px rgba(0,0,0,.14); cursor:pointer; transition:background .15s ease, color .15s ease, box-shadow .15s ease, opacity .15s ease; }
-    .rd::after { content:''; position:absolute; inset:-9px; }   /* 누르는 넓이 44px */
-    .rd span { max-width:0; margin-left:0; opacity:0; overflow:hidden; transition:max-width .18s ease, opacity .15s ease, margin-left .18s ease; }
-    .rd.on, .rd.show, .rd:focus-visible, .card.rating > .rd { background:#fff; color:#2c5b4c; box-shadow:0 1px 4px rgba(0,0,0,.3); }
-    .rd.on span, .rd.show span, .rd:focus-visible span, .card.rating > .rd span { max-width:90px; margin-left:3px; opacity:1; }
+    /* 표지 아래 한 줄 [별점][담기], 두 칸 같은 크기 (2026-12-22 사용자: 표지를 조금 줄이고 두 버튼을 함께 — 표지 위아래로 떨어져 있으면 어색). 표시한 쪽만 색을 채운다 */
+    .cvacts { grid-column:1; grid-row:3; display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:-8px; }
+    .card:has(> .cvacts) { grid-template-rows:auto 1fr auto; }
+    .card:has(> .cvacts) > .cv { min-height:138px; }
+    .card:has(> .cvacts) > .grp { grid-row:2 / span 2; }
+    .rd { position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:0; height:28px; padding:0 2px; border:1px solid var(--line); border-radius:6px; background:#fff; color:#5d594f; font:inherit; font-size:12px; font-weight:600; line-height:1; letter-spacing:-0.03em; white-space:nowrap; cursor:pointer; }
+    .rd.wt { color:#9a4a12; }
+    .rd.on { background:var(--accent2); border-color:var(--accent2); color:#fff; }
+    .rd.wt.on { background:#b9561a; border-color:#b9561a; color:#fff; }
     @media (hover:hover) {
-      /* 마우스가 있는 화면: 버튼은 평소에 아예 안 보이고 카드에 마우스가 들어오면 뜬다 (2026-12-16 사용자 결정). 터치 화면은 누를 곳이 있어야 해서 연한 체크를 남긴다 */
-      .rd:not(.on):not(.show) { opacity:0; }
-      .card:hover > .rd, .rd:focus-visible, .card.rating > .rd { opacity:1 !important; }
-      .card:hover > .rd { background:#fff; color:#2c5b4c; box-shadow:0 1px 4px rgba(0,0,0,.3); }
-      .card:hover > .rd span { max-width:90px; margin-left:3px; opacity:1; }
-      .rd:hover { background:#e6f1ec !important; }
+      .rd:hover { border-color:var(--accent2); background:#e6f1ec; color:#2c5b4c; }
+      .rd.wt:hover { border-color:#d9a279; background:#fdeadb; color:#9a4a12; }
+      .rd.on:hover { background:#356a5a; color:#fff; }
+      .rd.wt.on:hover { background:#9f4814; color:#fff; }
     }
-    .rd.on, .card:hover > .rd.on { background:var(--accent2); color:#fff; }
-    .rd.on:hover { background:#356a5a !important; }
+    @media (hover:none) { .cvacts .rd { height:34px; } .cvacts .rd::after { content:''; position:absolute; inset:-5px 0; } }   /* 누르는 높이 44px */
+    .wtmark { color:#9a4a12; font-weight:600; white-space:nowrap; }
     .card.isread > .cv, .card.isread > .cbody, .card.isread > .grp { opacity:.5; }
     .card.rd-out { opacity:0; transform:scale(.97); transition:opacity .22s ease, transform .22s ease; }
     .rd-ov { position:absolute; inset:0; z-index:2; border-radius:8px; background:rgba(34,33,31,.9); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:8px 12px; text-align:center; animation:rdin .15s ease; }

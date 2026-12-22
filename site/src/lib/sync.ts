@@ -3,7 +3,7 @@
 // 기록 자체는 늘 card.js 의 AgeShelfRead(localStorage)가 들고 있고, 로그인하면 그것이 계정 문서 shelves/{uid} 의 사본이 된다.
 import { FIREBASE_CONFIG } from '../firebase.config';
 
-export const K = { uid: 'ageshelf.uid', synced: 'ageshelf.sync.uid', dirty: 'ageshelf.sync.dirty' };
+export const K = { uid: 'ageshelf.uid', synced: 'ageshelf.sync.uid', dirty: 'ageshelf.sync.dirty', wdirty: 'ageshelf.sync.wdirty' };
 
 export type AuthUser = { name: string; email: string; photo: string };
 export type AuthState = {
@@ -21,12 +21,14 @@ const ls = {
 };
 
 // 계정에 아직 못 올린 책: { isbn: 바뀐 횟수 }. 올리는 사이에 또 바뀌면 횟수가 달라져 지우지 않는다
-export const dirty = {
-  all(): Record<string, number> { try { return JSON.parse(ls.get(K.dirty) || '{}') || {}; } catch (e) { return {}; } },
-  add(list: string[]) { if (!list.length) return; const d = dirty.all(); for (const k of list) d[k] = (d[k] || 0) + 1; ls.set(K.dirty, JSON.stringify(d)); },
-  clear(sent: Record<string, number>) { const d = dirty.all(); for (const [k, n] of Object.entries(sent)) if (d[k] === n) delete d[k]; ls.set(K.dirty, JSON.stringify(d)); },
-  reset() { ls.del(K.dirty); },
-};
+const pending = (key: string) => ({
+  all(): Record<string, number> { try { return JSON.parse(ls.get(key) || '{}') || {}; } catch (e) { return {}; } },
+  add(list: string[]) { if (!list.length) return; const d = this.all(); for (const k of list) d[k] = (d[k] || 0) + 1; ls.set(key, JSON.stringify(d)); },
+  clear(sent: Record<string, number>) { const d = this.all(); for (const [k, n] of Object.entries(sent)) if (d[k] === n) delete d[k]; ls.set(key, JSON.stringify(d)); },
+  reset() { ls.del(key); },
+});
+export const dirty = pending(K.dirty);     // 읽은 책
+export const wdirty = pending(K.wdirty);   // 빌릴 책 (PLAN 14)
 
 let state: AuthState = { ready: !!FIREBASE_CONFIG, loaded: false, user: null, phase: ls.get(K.uid) ? 'checking' : 'out' };
 export function setState(p: Partial<AuthState>) {
@@ -50,6 +52,13 @@ document.addEventListener('ageshelf:read', (e) => {
   const ch = (e as CustomEvent).detail?.changed as string[] | undefined;
   if (!ch || !ls.get(K.uid)) return;
   dirty.add(ch);
+  engine?.flush();
+});
+
+document.addEventListener('ageshelf:want', (e) => {
+  const ch = (e as CustomEvent).detail?.changed as string[] | undefined;
+  if (!ch || !ls.get(K.uid)) return;
+  wdirty.add(ch);
   engine?.flush();
 });
 
