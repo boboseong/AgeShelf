@@ -6,8 +6,9 @@ service cloud.firestore {
     match /shelves/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow write: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['books', 'upd'])
-        && request.resource.data.books is map;
+        && request.resource.data.keys().hasOnly(['books', 'want', 'upd'])
+        && (!('books' in request.resource.data) || request.resource.data.books is map)
+        && (!('want' in request.resource.data) || request.resource.data.want is map);
     }
   }
 }
