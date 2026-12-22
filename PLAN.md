@@ -795,5 +795,7 @@ cd site && npm run build                           # 5. 정적 사이트 빌드 
 4. 빌드 → Firestore Database → 데이터베이스 만들기 → 위치 `asia-northeast3 (서울)` → 프로덕션 모드 → 만든 뒤 **규칙** 탭에 `firestore.rules` 내용을 붙여 넣고 게시.
 5. 프로젝트 설정(톱니) → 일반 → 내 앱 → 웹(</>) 앱 추가(호스팅 체크 안 함) → 나오는 `firebaseConfig` 값(apiKey·authDomain·projectId·appId 등)을 `site/src/firebase.config.ts` 에 넣는다(공개돼도 되는 값). 넣으면 그때부터 로그인 칸이 보인다.
 
+**2026-12-17 (같은 날) 사용자 요청("클로드 크롬으로 직접 해")으로 위 다섯 단계를 대신 마쳤다.** 프로젝트 `ageshelf` (ID `ageshelf-3b316`, Spark 무료), Gemini·애널리틱스 끔, Google 로그인 켬(공개용 이름 AgeShelf, 지원 이메일은 계정 메일), 승인된 도메인 `boboseong.github.io` 추가, Firestore `(default)` Standard · `asia-northeast3 (Seoul)` · 프로덕션 모드, `firestore.rules` 게시, 웹 앱 `AgeShelf` 등록 → 설정값을 `site/src/firebase.config.ts` 에 넣음. 콘솔: console.firebase.google.com/project/ageshelf-3b316
+
 ### 13-5. 나중에 볼 것
 - 카카오·네이버 로그인, 아이별 서재(12-4), 머리글에 로그인 표시.
