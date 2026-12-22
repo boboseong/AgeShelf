@@ -152,6 +152,12 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     }
     .rd.on, .card:hover > .rd.on { background:var(--accent2); color:#fff; }
     .rd.on:hover { background:#356a5a !important; }
+    /* 빌릴 책 (PLAN 14): 표지 왼쪽 아래 [＋ 빌릴 책]. 보이는 규칙은 [✓ 읽었어요]와 같고, 담으면 주황 [담음]으로 늘 보인다 */
+    .rd.wt { top:auto; bottom:7px; }
+    .rd.wt.on, .card:hover > .rd.wt.on { background:#b9561a; color:#fff; }
+    .rd.wt.on:hover { background:#9f4814 !important; }
+    @media (hover:hover) { .card:hover > .rd.wt:not(.on) { color:#9a4a12; } .rd.wt:not(.on):hover { background:#fdeadb !important; } }
+    .wtmark { color:#9a4a12; font-weight:600; white-space:nowrap; }
     .card.isread > .cv, .card.isread > .cbody, .card.isread > .grp { opacity:.5; }
     .card.rd-out { opacity:0; transform:scale(.97); transition:opacity .22s ease, transform .22s ease; }
     .rd-ov { position:absolute; inset:0; z-index:2; border-radius:8px; background:rgba(34,33,31,.9); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:8px 12px; text-align:center; animation:rdin .15s ease; }

@@ -6,6 +6,9 @@ import { SITE_BASE } from '../config';
 // 서버에서는 틀만 그리고 내용은 브라우저에서 채운다. 줄마다 별점 고치기·빼기, 아래에 기록 파일로 받기·불러오기.
 const base = SITE_BASE;
 const firstAge: number = (meta.ages as number[])[0];
+// 빌릴 책 탭(PLAN 14)의 도서관 고르기: 나이 페이지와 같은 지역 목록
+const holdRegions: string[] = ((meta as any).holdings?.regions ?? []).map(String);
+const regionNames: Record<string, string> = (meta as any).region_names ?? {};
 ---
 <Base title="내 서재">
   <!-- 머리: 왼쪽 제목·한 줄 설명, 오른쪽 계정(로그인 동기화 PLAN 13 — 설정 src/firebase.config.ts 가 있을 때만 보인다) -->
@@ -24,6 +27,27 @@ const firstAge: number = (meta.ages as number[])[0];
     </section>
     <p class="sub" id="shSub" hidden>로그인하면 휴대폰과 컴퓨터에서 같은 서재를 볼 수 있어요</p>
   </div>
+  <div class="sh-kind" role="tablist" aria-label="내 서재">
+    <button type="button" role="tab" id="kRead" data-kind="read" aria-controls="paneRead">읽은 책 <b id="kReadN"></b></button>
+    <button type="button" role="tab" id="kWant" data-kind="want" aria-controls="paneWant">빌릴 책 <b id="kWantN"></b></button>
+  </div>
+  <section id="paneWant" role="tabpanel" aria-labelledby="kWant" hidden>
+    <div id="wtLib" class="wt-lib" hidden>
+      <span id="wtLibOn"><b id="wtLibName"></b><button type="button" class="linkbtn" id="wtChange">바꾸기</button></span>
+      <span id="wtLibNone">도서관을 고르면 그곳에 있는 책부터 보여 드려요 <button type="button" class="linkbtn" id="wtOpen">도서관 고르기</button></span>
+      <span id="wtPick" hidden>
+        <select id="wtRegion" aria-label="지역"><option value="">지역 선택</option>{holdRegions.map((r) => <option value={r}>{regionNames[r] ?? r}</option>)}</select>
+        <select id="wtSelect" aria-label="도서관" disabled><option value="">도서관 선택</option></select>
+      </span>
+    </div>
+    <div id="wtList"></div>
+    <div id="wtEmpty" class="sh-empty" hidden>
+      <b class="sh-empty-t">아직 담은 책이 없어요</b>
+      <p class="wt-how">나이별 목록에서 표지 아래쪽 <span class="rd wt show"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span>빌릴 책</span></span> 을 누르면 여기에 모여요</p>
+      <a class="sh-go" href={`${base}/age/${firstAge}`}>나이별 목록 보러 가기</a>
+    </div>
+  </section>
+  <section id="paneRead" role="tabpanel" aria-labelledby="kRead">
   <div id="shStats" class="sh-stats" hidden>
     <div class="st"><span>읽은 책</span><b id="stAll">0</b></div>
     <div class="st"><span>이번 달</span><b id="stMonth">0</b></div>
@@ -54,6 +78,7 @@ const firstAge: number = (meta.ages as number[])[0];
       <input type="file" id="shFile" accept="application/json,.json" hidden />
     </div>
   </div>
+  </section>
 
   <script is:inline define:vars={{ base }}>
     const $ = (s) => document.querySelector(s);
@@ -124,6 +149,83 @@ const firstAge: number = (meta.ages as number[])[0];
     document.addEventListener('ageshelf:read', render);
     render();
 
+    // ── 빌릴 책 (PLAN 14) ── 고른 도서관(나이별 목록과 같은 ageshelf.lib) 한 곳을 기준으로 있는 책을 먼저 보여 준다
+    const W = window.AgeShelfWant, L = window.AgeShelfLib;
+    let heldCode = '', held = null;   // 고른 도서관의 소장 ISBN
+    function wantCard([isbn, x], mode) {
+      const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
+      const cv = x.cv ? `<img class="cover" src="${esc(window.AgeShelfBiblio.listCover(x.cv))}" data-small="${esc(x.cv)}" alt="" loading="lazy">` : '<div class="cover"></div>';
+      const go = mode === 'held' ? `<button type="button" class="wt-go" data-find>도서관에서 찾기 ↗</button>`
+        : `<a class="wt-other" href="${href}#holdings">${mode === 'none' ? '다른 도서관 보기' : '소장 도서관 보기'}</a>`;
+      return `<div class="card" data-isbn="${esc(isbn)}">
+        <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>${window.AgeShelfReadBtn(isbn, x.t, x.by, x.cv, x.age)}
+        <div class="cbody"><a href="${href}"><div class="title">${esc(main)}</div></a>${x.by ? `<div class="meta">${esc(x.by)}</div>` : ''}</div>
+        <div class="grp">${go}<button type="button" class="sh-rm" data-wrm>빼기</button></div>
+      </div>`;
+    }
+    async function renderWant() {
+      const all = Object.entries(W.all()).sort((a, b) => b[1].at - a[1].at), lib = L.get();
+      $('#kWantN').textContent = all.length ? all.length.toLocaleString() : '';
+      $('#wtEmpty').hidden = all.length > 0; $('#wtLib').hidden = !all.length;
+      $('#wtLibOn').hidden = !lib; $('#wtLibNone').hidden = !!lib;
+      if (lib) $('#wtLibName').textContent = lib.name;
+      if (!all.length) { $('#wtList').innerHTML = ''; return; }
+      if (lib && heldCode !== lib.code) {
+        const code = lib.code;
+        let s = null; try { s = await L.isbns(base, code); } catch (e) {}
+        if (L.get()?.code !== code) return;   // 받는 사이 도서관을 바꿨으면 나중 것이 그린다
+        heldCode = s ? code : ''; held = s;
+        return s ? renderWant() : drawWant(all, null);
+      }
+      drawWant(all, lib ? held : null);
+    }
+    function drawWant(all, set) {
+      const grid = (rows, mode) => `<div class="grid sh-list wt-list">${rows.map((r) => wantCard(r, mode)).join('')}</div>`;
+      if (!set) { $('#wtList').innerHTML = grid(all, 'any'); return; }
+      const yes = all.filter(([i]) => set.has(i)), no = all.filter(([i]) => !set.has(i));
+      $('#wtList').innerHTML = (yes.length ? `<h3 class="wt-h">이 도서관에 있는 책 <span>${yes.length}권</span></h3>${grid(yes, 'held')}` : '')
+        + (no.length ? `<h3 class="wt-h">이 도서관에 소장 정보가 없는 책 <span>${no.length}권</span></h3>${grid(no, 'none')}` : '');
+    }
+    $('#wtList').addEventListener('click', (e) => {
+      const c = e.target.closest('.card'); if (!c) return;
+      const isbn = c.dataset.isbn, x = W.get(isbn); if (!x) return;
+      if (e.target.closest('[data-find]')) L.search(isbn, x.t);
+      else if (e.target.closest('[data-wrm]')) { W.remove(isbn); window.AgeShelfReadToast(`<b>${esc(window.AgeShelfBiblio.splitTitle(x.t).main)}</b> 빌릴 책에서 뺐어요`, () => W.put(isbn, x)); }
+    });
+    async function fillWantLibs(region, code) {
+      const sel = $('#wtSelect'); sel.disabled = true; sel.innerHTML = '<option value="">불러오는 중…</option>';
+      try {
+        const libs = (await L.directory(base)).libs.filter((l) => l.region === region && l.n > 0).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+        sel.innerHTML = '<option value="">도서관 선택</option>' + libs.map((l) => `<option value="${esc(l.code)}">${esc(l.name)}</option>`).join('');
+        sel.disabled = false; if (code) sel.value = code;
+      } catch (e) { sel.innerHTML = '<option value="">도서관 목록을 불러오지 못했어요</option>'; }
+    }
+    const togglePick = () => {
+      const p = $('#wtPick'), lib = L.get(); p.hidden = !p.hidden;
+      if (!p.hidden && lib) { $('#wtRegion').value = lib.region || ''; fillWantLibs(lib.region, lib.code); }
+    };
+    $('#wtChange').addEventListener('click', togglePick); $('#wtOpen').addEventListener('click', togglePick);
+    $('#wtRegion').addEventListener('change', (e) => fillWantLibs(e.target.value));
+    $('#wtSelect').addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      L.set({ code: e.target.value, name: e.target.selectedOptions[0].textContent, region: $('#wtRegion').value });
+      $('#wtPick').hidden = true; renderWant();
+    });
+    // 도서관에서 휴대폰으로 바로 이어 보게, 마지막에 보던 쪽을 기억한다 (주소 #want 로도 연다)
+    function showKind(k) {
+      const want = k === 'want';
+      $('#paneWant').hidden = !want; $('#paneRead').hidden = want;
+      document.querySelectorAll('.sh-kind [data-kind]').forEach((b) => { const on = b.dataset.kind === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+      try { localStorage.setItem('ageshelf.shelf.tab', k); } catch (e) {}
+    }
+    document.querySelector('.sh-kind').addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (b) showKind(b.dataset.kind); });
+    const paintReadN = () => { const n = R.count(); $('#kReadN').textContent = n ? n.toLocaleString() : ''; };
+    document.addEventListener('ageshelf:read', paintReadN); paintReadN();
+    document.addEventListener('ageshelf:want', renderWant); renderWant();
+    let last = ''; try { last = localStorage.getItem('ageshelf.shelf.tab') || ''; } catch (e) {}
+    showKind(location.hash === '#want' || last === 'want' ? 'want' : 'read');
+    if (L.get()) L.directory(base).catch(() => {});   // '도서관에서 찾기'를 누르는 순간 새 탭이 막히지 않게 미리 받아 둔다
+
     // ── 로그인 동기화 (PLAN 13) ──
     // 잘 되고 있을 때는 아무 말도 하지 않는다(2026-12-22 사용자: "모든 기기와 같은 서재예요" 같은 표현은 불필요). 사용자가 알아야 할 때만 한 줄
     const ST = { offline: '인터넷 연결 안 됨' };
@@ -187,6 +289,38 @@ const firstAge: number = (meta.ages as number[])[0];
   .acct-lo { flex:none; min-height:36px; margin-left:4px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:#fff; font:inherit; font-size:12px; color:var(--muted); white-space:nowrap; cursor:pointer; }
   .acct-lo:hover { color:var(--fg); border-color:#cfc9bd; }
   .acct-msg { margin:0; font-size:12px; color:#9a4a12; text-align:right; }
+  /* ── 읽은 책 | 빌릴 책 ── */
+  .sh-kind { display:flex; gap:22px; margin:0 0 16px; border-bottom:1px solid var(--line); }
+  .sh-kind button { position:relative; min-height:44px; padding:0 2px; border:0; background:none; font:inherit; font-size:16px; font-weight:600; color:var(--muted); cursor:pointer; }
+  .sh-kind button b { font-weight:600; margin-left:2px; }
+  .sh-kind button.on { color:var(--fg); }
+  .sh-kind button.on::after { content:''; position:absolute; left:0; right:0; bottom:-1px; height:2px; background:var(--fg); }
+  .sh-kind button.on b { color:#b9561a; }
+  .sh-kind button:focus-visible, .wt-go:focus-visible, .wt-other:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+  .wt-lib { font-size:14px; }
+  .wt-lib > span { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
+  .wt-lib .linkbtn { min-height:36px; padding:0; border:0; background:none; font:inherit; font-size:13px; color:var(--accent2); text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+  .wt-lib select { min-height:40px; max-width:100%; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:#fff; font:inherit; font-size:14px; }
+  #wtPick { margin:6px 0 4px; }
+  .wt-h { margin:14px 0 10px; font-size:15px; letter-spacing:-0.01em; }
+  .wt-h span { font-weight:500; color:var(--muted); }
+  .wt-h ~ .wt-h { margin-top:28px; }
+  .wt-lib + #wtList > .grid:first-child { margin-top:10px; }
+  #paneWant { padding-bottom:40px; }
+  .wt-go { min-height:36px; padding:0 14px; border:0; border-radius:8px; background:var(--accent2); color:#fff; font:inherit; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; }
+  .wt-go:hover { background:#356a5a; }
+  .wt-other { display:inline-flex; align-items:center; min-height:36px; font-size:13px; color:var(--accent2); }
+  .wt-other:hover { text-decoration:underline; text-underline-offset:2px; }
+  .sh-list.wt-list .card { --cvw:98px; }
+  .sh-list.wt-list .card > .cv { min-height:132px; }
+  .wt-how { margin:16px 0 24px; font-size:14px; color:#4d493f; word-break:keep-all; }
+  .wt-how .rd { position:static; pointer-events:none; vertical-align:middle; color:#9a4a12; }
+  .wt-how .rd::after { content:none; }
+  @media (hover:none) {
+    .wt-list .rd { background:#fff; color:#2c5b4c; box-shadow:0 1px 4px rgba(0,0,0,.3); }
+    .wt-list .rd span { max-width:90px; margin-left:3px; opacity:1; }
+    .wt-go { min-height:44px; }
+  }
   /* ── 한눈에: 권수 셋 + 별점별 권수 막대 (흰 띠 하나, 칸 사이는 가는 줄) ── */
   .sh-stats { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)) minmax(0,1.25fr); background:var(--card); box-shadow:0 0 0 1px var(--line); border-radius:8px; }
   .sh-stats .st { padding:14px 20px 13px; display:flex; flex-direction:column; gap:1px; min-width:0; }
