@@ -320,7 +320,7 @@
     const on = window.AgeShelfWant.has(isbn);
     return `<button type="button" class="rd wt${on ? ' on' : ''}" data-want="${esc(isbn)}" data-t="${esc(title)}" data-by="${esc(window.AgeShelfBiblio.credits(authors))}" data-cv="${esc(cv || '')}" data-age="${esc(age ?? '')}" aria-pressed="${on}" aria-label="빌릴 책에 담기" title="${wantTip(on)}">${wantInner(on)}</button>`;
   };
-  // 표지 아래 한 줄: [읽었어요][담기]
+  // 표지 아래 한 줄: [별점][담기]
   window.AgeShelfCvActs = (isbn, title, authors, cv, age, rd) => `<div class="cvacts">${window.AgeShelfReadBtn(isbn, title, authors, cv, age, rd)}${window.AgeShelfWantBtn(isbn, title, authors, cv, age)}</div>`;
   window.AgeShelfSyncWant = function (root = document) {
     root.querySelectorAll('.wt[data-want]').forEach((el) => {
@@ -341,15 +341,15 @@
   window.AgeShelfStars = function (cur, label = '') {
     return [1, 2, 3, 4, 5].map((k) => `<button type="button" class="star${k <= cur ? ' on' : ''}" data-star="${k}" aria-label="${esc(label)}별 ${k}개 · ${STAR_WORDS[k]}" title="${STAR_WORDS[k]}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${STAR_PATH}"/></svg></button>`).join('');
   };
-  // 카드 표지 아래 [읽었어요] 버튼 (서버 카드 BookCard.astro 와 같은 마크업). rd: 이미 읽은 책이면 별점(목록에서 '읽은 책 보기'를 켰을 때)
+  // 카드 표지 아래 [별점] 버튼 (서버 카드 BookCard.astro 와 같은 마크업). rd: 이미 읽은 책이면 별점(목록에서 '읽은 책 보기'를 켰을 때)
   function paintReadBtn(el, r) {
     el.classList.toggle('on', r > 0);
-    el.textContent = r > 0 ? `읽음 ★${r}` : '읽었어요';
+    el.textContent = r > 0 ? `★ ${r}` : '별점';
     el.title = r > 0 ? '별점을 바꾸거나 읽은 책에서 뺍니다' : '읽은 책으로 표시하고 별점 주기';
   }
   window.AgeShelfReadBtn = function (isbn, title, authors, cv, age, rd) {
     const r = rd || window.AgeShelfRead.rating(isbn);
-    return `<button type="button" class="rd${r > 0 ? ' on' : ''}" data-read="${esc(isbn)}" data-t="${esc(title)}" data-by="${esc(window.AgeShelfBiblio.credits(authors))}" data-cv="${esc(cv || '')}" data-age="${esc(age ?? '')}" title="${r > 0 ? '별점을 바꾸거나 읽은 책에서 뺍니다' : '읽은 책으로 표시하고 별점 주기'}">${r > 0 ? `읽음 ★${r}` : '읽었어요'}</button>`;
+    return `<button type="button" class="rd${r > 0 ? ' on' : ''}" data-read="${esc(isbn)}" data-t="${esc(title)}" data-by="${esc(window.AgeShelfBiblio.credits(authors))}" data-cv="${esc(cv || '')}" data-age="${esc(age ?? '')}" title="${r > 0 ? '별점을 바꾸거나 읽은 책에서 뺍니다' : '읽은 책으로 표시하고 별점 주기'}">${r > 0 ? `★ ${r}` : '별점'}</button>`;
   };
   // 서버에서 그린 카드·기록이 바뀐 뒤: 버튼과 카드 흐림을 기록에 맞춘다 (다른 판을 읽어 흐려진 카드는 목록을 다시 그릴 때 맞춰진다)
   window.AgeShelfSyncRead = function (root = document) {
