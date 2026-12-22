@@ -11,10 +11,10 @@
     return [...String(q || '')].map((ch) => Math.round((Q36.indexOf(ch) / 35) * 100));
   };
   // 나이별 색인 행 → 카드 객체. sk 시리즈·ai 작가·w 판 번호는 색인 안에 2권 이상인 묶음만 0 이상(나머지 -1)
-  window.AgeShelfRow = function (r, idx) {
+  window.AgeShelfRow = function (r, idx, seq) {
     const pub = idx.pubs[r[3]] || ['', ''];
     const cv = r[5] && r[5][1] ? ((r[5][0] >= 0 ? idx.cover_prefix[r[5][0]] : '') + r[5][1]) : '';
-    return { i: r[0], t: r[1], au: r[2], pn: pub[0], pu: pub[1], yr: r[4], cv, band: r[6], med: r[7], sh: SHAPES[r[8]] || '',
+    return { seq, i: r[0], t: r[1], au: r[2], pn: pub[0], pu: pub[1], yr: r[4], cv, band: r[6], med: r[7], sh: SHAPES[r[8]] || '',
       pic: r[9], k2: r[10], fm: idx.forms[r[11]] || '', flb: r[12], fit: r[13], pr: r[14], ce: r[15], ln: r[16], sk: r[17] ?? -1, prof: r[18], elig: r[19], tpb: r[20] || 0,
       ai: r[21] ?? -1, w: r[22] ?? -1, an: r[21] >= 0 ? (idx.authors?.[r[21]] ?? '') : '', sn: r[17] >= 0 ? (idx.series?.[r[17]] ?? '') : '' };
   };
@@ -124,7 +124,7 @@
     const out = [];
     if (more && more.a > 0 && b.an) out.push(`<button type="button" class="grp-more" data-g="au" data-v="${esc(b.an)}" title="${esc(b.an)}의 책만 보기">같은 작가 책 +${more.a}권</button>`);
     if (more && more.s > 0 && b.sn) out.push(`<button type="button" class="grp-more" data-g="ser" data-v="${esc(b.sn)}" title="“${esc(b.sn)}” 시리즈만 보기">같은 시리즈 +${more.s}권</button>`);
-    return `<div class="grp">${out.length ? `<span class="grps">${out.join('')}</span>` : ''}${window.AgeShelfActs(b.i, b.t, undefined, true)}</div>`;
+    return `<div class="grp">${out.length ? `<span class="grps">${out.join('')}</span>` : ''}${window.AgeShelfActs(b.i, b.t, undefined, true, b.seq ? 'https://data4library.kr/bookV?seq=' + b.seq : '')}</div>`;
   }
   // 선택한 도서관 (localStorage). {code, name, region}
   const LIB_KEY = 'ageshelf.lib';
@@ -221,8 +221,8 @@
     clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 3500);
   };
 
-  // 도서관·알라딘 버튼(상세는 표지 아래, 목록 카드는 맨 아래 줄 오른쪽): [도서관] 필터에서 고른 도서관의 검색 결과, [알라딘] 상품 페이지(ISBN).
-  // held === false: 선택한 도서관 소장 목록에 없는 책(상세 페이지) → 비활성. 목록 화면은 도서관을 고르면 소장 도서만 보이므로 넘기지 않는다
+  // 도서관을 고르지 않았거나 선택한 곳의 소장 기록이 없으면 정보나루를 표시한다.
+  // 목록 화면은 도서관을 고르면 소장 도서만 보이므로 held를 넘기지 않는다.
   const LIB_OFF = '나이별 목록의 필터에서 도서관을 고르면 켜집니다';
   function libBtnState(held) {
     const lib = window.AgeShelfLib.get();
@@ -233,14 +233,17 @@
     return { on: true, tip: direct ? `${lib.name}에서 이 책 검색` : `${lib.name} 검색 페이지를 열고 제목을 복사합니다` };
   }
   function paintLibBtn(el, st) {
-    el.hidden = !window.AgeShelfLib.get();   // 도서관을 안 골랐으면 버튼을 숨긴다
+    const naru = el.parentElement.querySelector('[data-act="naru"]');
+    if (naru) naru.hidden = st.on;
+    el.hidden = !st.on && (!!naru || !window.AgeShelfLib.get());
     el.setAttribute('aria-disabled', st.on ? 'false' : 'true'); el.title = st.tip; el.textContent = st.on ? '도서관 ↗' : '도서관';
   }
   // inline: 목록 카드 맨 아래 줄 오른쪽에 붙는 작은 링크 꼴(<span class="acts links">). 상세 페이지는 표지 아래 버튼 꼴(<div class="acts">)
-  window.AgeShelfActs = function (isbn, title, held, inline) {
+  window.AgeShelfActs = function (isbn, title, held, inline, detail) {
     const st = libBtnState(held);
     const tag = inline ? 'span' : 'div';
-    return `<${tag} class="acts${inline ? ' links' : ''}"><button type="button" class="act" data-act="lib" data-isbn="${esc(isbn)}" data-title="${esc(title)}"${held === false ? ' data-held="0"' : ''}${window.AgeShelfLib.get() ? '' : ' hidden'} aria-disabled="${st.on ? 'false' : 'true'}" title="${esc(st.tip)}">${st.on ? '도서관 ↗' : '도서관'}</button>`
+    return `<${tag} class="acts${inline ? ' links' : ''}"><button type="button" class="act" data-act="lib" data-isbn="${esc(isbn)}" data-title="${esc(title)}"${held === false ? ' data-held="0"' : ''}${st.on || (!detail && window.AgeShelfLib.get()) ? '' : ' hidden'} aria-disabled="${st.on ? 'false' : 'true'}" title="${esc(st.tip)}">${st.on ? '도서관 ↗' : '도서관'}</button>`
+      + (detail ? `<a class="act" data-act="naru" href="${esc(detail)}" target="_blank" rel="noopener" title="도서관 정보나루에서 책 정보 보기"${st.on ? ' hidden' : ''}>정보나루 ↗</a>` : '')
       + `<a class="act" href="https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=${encodeURIComponent(isbn)}" target="_blank" rel="noopener" title="알라딘에서 책 정보 보기">알라딘 ↗</a></${tag}>`;
   };
   // 도서관 선택이 바뀌었거나 서버에서 그린 카드: 버튼 상태를 다시 칠한다

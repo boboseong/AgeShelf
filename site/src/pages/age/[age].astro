@@ -279,7 +279,7 @@ const tabDesc: Record<string, string> = {
     async function loadIndex() {
       if (index) return index;
       loading ??= fetch(`${base}/data/index/${age}.json?v=${window.__dataVersion || ''}`).then((r) => r.json()).then((j) => {
-        j.cards = j.rows.map((r) => window.AgeShelfRow(r, j)); index = j; return j;
+        j.cards = j.rows.map((r, i) => window.AgeShelfRow(r, j, j.naru?.[i])); index = j; return j;
       });
       return loading;
     }

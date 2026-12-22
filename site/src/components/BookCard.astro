@@ -20,7 +20,7 @@ const href = `${base}/b/?isbn=${b.isbn13}`;
 // 나이 페이지 첫 화면 카드. card.js 의 AgeShelfCard(같은 sortBy)·AgeShelfBadges·AgeShelfActs 와 같은 마크업이어야 한다.
 // 배지는 최대 3개: 형태 1 + 주제 2 (하나도 없으면 배지 줄을 그리지 않는다).
 // 표지 아래 [별점][담기](.cvacts)는 card.js AgeShelfCvActs 와 같은 마크업 — 읽은 책 기록(PLAN 12)은 브라우저에서 AgeShelfSyncRead 가 맞춘다.
-// 맨 아래 줄(.grp)은 늘 있고 오른쪽 끝에 [도서관][알라딘] 작은 링크(AgeShelfActs inline). 도서관 링크는 도서관을 고르면 브라우저에서 AgeShelfSyncActs 가 보이게 한다
+// 맨 아래 줄(.grp)은 늘 있고 오른쪽 끝에 [정보나루 또는 도서관][알라딘] 작은 링크(AgeShelfActs inline). 도서관 링크는 도서관을 고르면 브라우저에서 AgeShelfSyncActs 가 보이게 한다
 const centLabel = centPct >= 80 ? '딱 맞음' : centPct >= 50 ? '잘 맞음' : centPct >= 30 ? '가장자리' : '다른 나이 책';
 const topicIdx = (b.topics ?? []).map((t: string) => topicNames.indexOf(t)).filter((i: number) => i >= 0).sort((x: number, y: number) => x - y).slice(0, 2);   // 색인은 비트라 주제 번호 순 — 색인 로드 뒤 카드와 같게
 const loans = Number(b.loan_count).toLocaleString();
@@ -60,6 +60,6 @@ const byline = [credits(b.authors), [pub, pubYear(b.year)].filter(Boolean).join(
       {more.a > 0 && author && <button type="button" class="grp-more" data-g="au" data-v={author} title={`${author}의 책만 보기`}>같은 작가 책 +{more.a}권</button>}
       {more.s > 0 && series && <button type="button" class="grp-more" data-g="ser" data-v={series} title={`“${series}” 시리즈만 보기`}>같은 시리즈 +{more.s}권</button>}
     </span>}
-    <span class="acts links"><button type="button" class="act" data-act="lib" data-isbn={b.isbn13} data-title={b.title} hidden aria-disabled="true" title="나이별 목록에서 도서관을 고르면 켜집니다">도서관</button><a class="act" href={`https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=${b.isbn13}`} target="_blank" rel="noopener" title="알라딘에서 책 정보 보기">알라딘 ↗</a></span>
+    <span class="acts links"><button type="button" class="act" data-act="lib" data-isbn={b.isbn13} data-title={b.title} hidden aria-disabled="true" title="나이별 목록에서 도서관을 고르면 켜집니다">도서관</button>{b.detail && <a class="act" data-act="naru" href={b.detail} target="_blank" rel="noopener" title="도서관 정보나루에서 책 정보 보기">정보나루 ↗</a>}<a class="act" href={`https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=${b.isbn13}`} target="_blank" rel="noopener" title="알라딘에서 책 정보 보기">알라딘 ↗</a></span>
   </div>
 </div>

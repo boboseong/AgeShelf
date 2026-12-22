@@ -21,6 +21,7 @@ test('모든 도서관 소장 목록과 책 상세 정보가 원본과 같다', 
   const ids = expandIds(await json(built, 'holding-ids.json'));
   const libs = await files('libs');
   assert.deepEqual(codes, libs.sort().map(f => f.slice(0, -5)));
+  const details = new Map();
   let pairs = 0, reverse = 0, books = 0;
   for (const folder of ['books', 'libs']) {
     for (const name of await files(folder)) {
@@ -34,6 +35,7 @@ test('모든 도서관 소장 목록과 책 상세 정보가 원본과 같다', 
         for (const [isbn, book] of Object.entries(after)) {
           if (typeof book.libs === 'string') book.libs = unpack(book.libs, codes);
           assert.deepEqual(book, before[isbn], path + ' ' + isbn);
+          details.set(isbn, book.detail);
           reverse += book.libs.length;
           books++;
         }
@@ -41,6 +43,18 @@ test('모든 도서관 소장 목록과 책 상세 정보가 원본과 같다', 
     }
   }
   assert.equal(pairs, reverse);
+  let links = 0;
+  for (const name of await files('index')) {
+    const path = 'index/' + name;
+    const { naru, ...index } = await json(built, path);
+    assert.deepEqual(index, await json(raw, path));
+    assert.equal(naru.length, index.rows.length);
+    index.rows.forEach(([isbn], i) => {
+      assert.equal(naru[i] ? 'https://data4library.kr/bookV?seq=' + naru[i] : '', details.get(isbn), isbn);
+      if (naru[i]) links++;
+    });
+  }
+  t.diagnostic('정보나루 링크 대조 ' + links + '건');
   t.diagnostic(JSON.stringify({ books, libraries: libs.length, pairs }));
 });
 

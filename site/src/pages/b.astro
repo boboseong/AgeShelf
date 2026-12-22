@@ -132,7 +132,7 @@ const topics: string[] = (meta as any).topics ?? [];
       (b.flags || []).filter((t) => flagTags.includes(t)).slice(0, 2).forEach((t) => out.push(`<a class="badge tag flag" href="${base}/age/${tagAge}?flag=${flagTags.indexOf(t)}">${esc(t)}</a>`));
       return out.slice(0, 5).join('');
     }
-    // 선택한 도서관이 이 책을 가졌나 (없으면 표지 아래 도서관 버튼은 비활성). 도서관을 안 골랐으면 undefined
+    // 선택한 도서관이 이 책을 가졌나 (없으면 표지 아래 정보나루 표시). 도서관을 안 골랐으면 undefined
     function heldBy(b) { const lib = window.AgeShelfLib.get(); return lib ? b.libs?.includes(lib.code) : undefined; }
 
     function render(b) {
@@ -167,7 +167,7 @@ const topics: string[] = (meta as any).topics ?? [];
       const cover = window.AgeShelfCovers.image(b.isbn13, b.title, b.authors, b.cover, { large: bigCover });
       root.innerHTML = `
       <section class="bd-card bd-head">
-        <div class="bd-cover">${cover}<small class="jacket-note">대체 표지</small>${window.AgeShelfActs(b.isbn13, b.title, heldBy(b))}</div>
+        <div class="bd-cover">${cover}<small class="jacket-note">대체 표지</small>${window.AgeShelfActs(b.isbn13, b.title, heldBy(b), false, b.detail)}</div>
         <div class="bd-info">
           <h2>${esc(main)}</h2>${sub ? `<div class="st">${esc(sub)}</div>` : ''}
           <div class="by">${by}</div>
@@ -175,6 +175,7 @@ const topics: string[] = (meta as any).topics ?? [];
         <div class="bd-sum">
           ${summary ? `<p>${summary}</p>` : ''}
           <div class="badges">${tagChips(b)}</div>
+          ${heldBy(b) === false ? `<p class="bd-note">${esc(window.AgeShelfLib.get().name)} 소장 정보가 없어요.</p>` : ''}
         </div>
       </section>
       <section class="bd-card bd-read" id="readBox"></section>

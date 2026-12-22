@@ -7,6 +7,39 @@ const read = async file => JSON.parse(await readFile(file, 'utf8'));
 const write = (file, obj) => writeFile(file, JSON.stringify(obj));
 const jsonFiles = async dir => (await readdir(dir)).filter(f => f.endsWith('.json')).sort();
 
+function recordNaru(map, book) {
+  const seq = /^https:\/\/data4library\.kr\/bookV\?seq=(\d+)$/.exec(book.detail)?.[1];
+  if (seq) map.set(book.isbn13, Number(seq));
+}
+
+async function ageIndex(path, naru) {
+  const index = await read(path);
+  index.naru = index.rows.map(([isbn]) => naru.get(isbn) ?? null);
+  return index;
+}
+
+// 개발 서버는 배포용 압축을 건너뛰므로 요청한 연령의 색인에만 같은 링크를 붙인다.
+export function devIndex({ server }) {
+  const root = join(server.config.publicDir, 'data');
+  async function links() {
+    const map = new Map(), books = join(root, 'books');
+    for (const name of await jsonFiles(books)) {
+      for (const book of Object.values(await read(join(books, name)))) recordNaru(map, book);
+    }
+    return map;
+  }
+  let pending;
+  server.middlewares.use(async (req, res, next) => {
+    const file = req.url?.match(/\/data\/index\/(\d+\.json)(?:\?|$)/)?.[1];
+    if (!file) return next();
+    try {
+      const index = await ageIndex(join(root, 'index', file), await (pending ??= links()));
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(index));
+    } catch (err) { pending = null; next(err); }
+  });
+}
+
 function deltas(ids) {
   let prev = 0;
   return ids.map(id => {
@@ -34,11 +67,12 @@ async function holdings(root) {
   const codes = files.map(f => f.slice(0, -5));
   const col = new Map(codes.map((id, i) => [id, i]));
   // 도서관 디렉터리에서 빠진 코드도 있으므로 실제 소장 파일명 기준으로 정렬한다.
-  const masks = new Map();
+  const masks = new Map(), naru = new Map();
   let pairs = 0;
   for (const name of await jsonFiles(books)) {
     const path = join(books, name), shard = await read(path);
     for (const book of Object.values(shard)) {
+      recordNaru(naru, book);
       if (!book.libs.length) continue;
       const mask = bitmap(book.libs, col);
       pairs += book.libs.length;
@@ -48,6 +82,12 @@ async function holdings(root) {
     // Python이 내보낸 -0.0(대출 분포 등)을 JSON.stringify의 0 변환 없이 보존한다.
     await writeFile(path, JSON.stringify(shard, (_, value) =>
       Object.is(value, -0) ? JSON.rawJSON('-0') : value));
+  }
+  // 목록 카드는 상세 파일을 추가로 받지 않고도 정보나루를 바로 연다.
+  const indexDir = join(root, 'index');
+  for (const file of await jsonFiles(indexDir)) {
+    const path = join(indexDir, file);
+    await write(path, await ageIndex(path, naru));
   }
   const ids = [...masks.keys()].sort();
   const row = new Map(ids.map((id, i) => [id, i]));
