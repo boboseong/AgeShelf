@@ -1,15 +1,17 @@
 // 로그인 동기화 (PLAN 13) — Firebase 부분. sync.ts 가 필요할 때만 나눠 불러온다.
-// 계정 문서: Firestore shelves/{uid} = { books: { isbn: 기록(card.js 와 같은 꼴) }, upd: 서버 시각 }
+// 계정 문서: Firestore shelves/{uid} = { books: { isbn: 기록(card.js 와 같은 꼴) }, want: { isbn: 빌릴 책 기록 (PLAN 14) }, upd: 서버 시각 }
 // - 이 기기에서 이 계정으로 처음 로그인하면 합친다: 계정에 없거나 이 기기 쪽이 나중에 읽은(at 이 큰) 책을 올린다.
 // - 그 뒤로는 계정 문서를 실시간으로 받아 이 기기 기록을 그 사본으로 두고, 이 기기에서 바뀐 책만 그때그때 올린다(못 올린 건 dirty 에 남아 다음에).
 // - 로그아웃하면 남은 것을 올린 뒤 이 기기의 사본을 비운다(계정에는 그대로). 같은 기기에서 다른 계정 기록이 섞이지 않게.
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
 import { getFirestore, doc, getDoc, setDoc, onSnapshot, deleteField, serverTimestamp, type DocumentReference, type Unsubscribe } from 'firebase/firestore';
-import { K, dirty, setState } from './sync';
+import { K, dirty, wdirty, setState } from './sync';
 
 type Rec = { r: number; at: number; [k: string]: unknown };
 const R = () => (window as any).AgeShelfRead as { all(): Record<string, Rec>; get(i: string): Rec | null; mirror(b: Record<string, Rec>): void };
+type Want = { at: number; [k: string]: unknown };
+const W = () => (window as any).AgeShelfWant as { all(): Record<string, Want>; get(i: string): Want | null; mirror(b: Record<string, Want>): void };
 const ls = {
   get: (k: string) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch (e) {} },
@@ -32,10 +34,10 @@ export function start(cfg: object) {
   provider.setCustomParameters({ prompt: 'select_account' });
 
   let user: User | null = null, ref: DocumentReference | null = null, unsub: Unsubscribe | null = null;
-  let remote: Record<string, Rec> | null = null, flushing = false, again = false;
+  let remote: Record<string, Rec> | null = null, remoteWant: Record<string, Want> = {}, flushing = false, again = false;
 
   const who = (u: User) => ({ name: u.displayName || '', email: u.email || '', photo: u.photoURL || '' });
-  const idle = () => { if (!flushing && !Object.keys(dirty.all()).length) setState({ phase: navigator.onLine ? 'synced' : 'offline', msg: '' }); };
+  const idle = () => { if (!flushing && !Object.keys(dirty.all()).length && !Object.keys(wdirty.all()).length) setState({ phase: navigator.onLine ? 'synced' : 'offline', msg: '' }); };
 
   // 계정 기록 + 아직 못 올린 이 기기 변경 → 이 기기 사본
   function apply() {
@@ -43,6 +45,9 @@ export function start(cfg: object) {
     const books: Record<string, Rec> = { ...remote };
     for (const k of Object.keys(dirty.all())) { const x = R().get(k); if (x) books[k] = x; else delete books[k]; }
     R().mirror(books);
+    const want: Record<string, Want> = { ...remoteWant };
+    for (const k of Object.keys(wdirty.all())) { const x = W().get(k); if (x) want[k] = x; else delete want[k]; }
+    W().mirror(want);
   }
 
   async function flush() {
@@ -52,13 +57,15 @@ export function start(cfg: object) {
     try {
       do {
         again = false;
-        const sent = dirty.all(), keys = Object.keys(sent);
-        if (!keys.length) break;
+        const sent = dirty.all(), keys = Object.keys(sent), wsent = wdirty.all(), wkeys = Object.keys(wsent);
+        if (!keys.length && !wkeys.length) break;
         setState({ phase: navigator.onLine ? 'syncing' : 'offline' });
-        const books: Record<string, unknown> = {};
+        const books: Record<string, unknown> = {}, want: Record<string, unknown> = {};
         for (const k of keys) books[k] = R().get(k) ?? deleteField();
-        await setDoc(ref, { books, upd: serverTimestamp() }, { merge: true });
-        dirty.clear(sent);
+        for (const k of wkeys) want[k] = W().get(k) ?? deleteField();
+        // 바뀐 쪽만 보낸다. merge 에서 빈 맵({})을 보내면 그 칸이 통째로 비워진다
+        await setDoc(ref, { ...(keys.length ? { books } : {}), ...(wkeys.length ? { want } : {}), upd: serverTimestamp() }, { merge: true });
+        dirty.clear(sent); wdirty.clear(wsent);
       } while (again);
     } catch (e) {
       setState({ phase: 'error', msg: errMsg(e) });
@@ -70,10 +77,10 @@ export function start(cfg: object) {
   }
 
   onAuthStateChanged(auth, async (u) => {
-    unsub?.(); unsub = null; remote = null; user = u; ref = null;
+    unsub?.(); unsub = null; remote = null; remoteWant = {}; user = u; ref = null;
     if (!u) {
       // 로그인이 풀린 기기: 표시만 지우고 이 기기 기록은 그대로 둔다(다음 로그인 때 다시 합친다)
-      ls.del(K.uid); ls.del(K.synced); dirty.reset();
+      ls.del(K.uid); ls.del(K.synced); dirty.reset(); wdirty.reset();
       setState({ user: null, phase: 'out', msg: '' });
       return;
     }
@@ -82,13 +89,17 @@ export function start(cfg: object) {
     setState({ user: who(u), phase: 'syncing', msg: '' });
     try {
       if (ls.get(K.synced) !== u.uid) {
-        const rb = ((await getDoc(ref)).data()?.books || {}) as Record<string, Rec>;
+        const d = (await getDoc(ref)).data();
+        const rb = (d?.books || {}) as Record<string, Rec>, rw = (d?.want || {}) as Record<string, Want>;
         const up = Object.entries(R().all()).filter(([k, x]) => !rb[k] || (x.at || 0) > (rb[k].at || 0)).map(([k]) => k);
         dirty.add(up);
+        // 빌릴 책: 계정에 없는 것만 올리되, 담은 뒤에 다른 기기에서 이미 읽은 책은 올리지 않는다
+        wdirty.add(Object.entries(W().all()).filter(([k, x]) => !rw[k] && !((rb[k]?.at || 0) > (x.at || 0))).map(([k]) => k));
         ls.set(K.synced, u.uid);
       }
       unsub = onSnapshot(ref, (snap) => {
         remote = (snap.data()?.books || {}) as Record<string, Rec>;
+        remoteWant = (snap.data()?.want || {}) as Record<string, Want>;
         apply();
         if (!snap.metadata.hasPendingWrites) idle();
       }, (e) => setState({ phase: 'error', msg: errMsg(e) }));
@@ -118,7 +129,7 @@ export function start(cfg: object) {
       await flush();
       unsub?.(); unsub = null;
       await signOut(auth);   // onAuthStateChanged(null) 이 표시를 지운다
-      R().mirror({});        // 이 기기 사본 비우기 — 계정에는 그대로 있다
+      R().mirror({}); W().mirror({});        // 이 기기 사본 비우기 — 계정에는 그대로 있다
     },
   };
 }

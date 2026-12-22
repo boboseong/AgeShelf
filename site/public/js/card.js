@@ -312,6 +312,8 @@
     add(isbn, snap = {}) { if (!isbn || wantBooks()[isbn]) return; wantCache[isbn] = { at: Date.now(), t: snap.t || '', by: snap.by || '', cv: snap.cv || '', ...(snap.age ? { age: snap.age } : {}) }; wantSave([isbn]); },
     remove(isbn) { if (wantBooks()[isbn]) { delete wantCache[isbn]; wantSave([isbn]); } },
     put(isbn, rec) { if (rec) { wantBooks()[isbn] = rec; wantSave([isbn]); } },   // 되돌리기
+    // 계정 기록으로 통째로 바꾸기(로그인 동기화 전용)
+    mirror(books) { const next = books && typeof books === 'object' ? books : {}; if (JSON.stringify(next) === JSON.stringify(wantBooks())) return; wantCache = next; wantSave(); },
   };
   // 표지 아래 두 번째 버튼 [담기] (서버 카드 BookCard.astro 와 같은 마크업). 담으면 주황 [담음]
   const wantInner = (on) => (on ? '담음' : '담기');
