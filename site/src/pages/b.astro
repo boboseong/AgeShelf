@@ -124,7 +124,7 @@ const topics: string[] = (meta as any).topics ?? [];
 
     function render(b) {
       const { main, sub } = splitTitle(b.title);
-      document.title = `${main} · AgeShelf`;
+      document.title = `${main} · ${window.__siteName}`;
       const cents = b.cents || [], fits = b.fits || [], obs = b.obs || [], prof = b.prof || [], loans = b.loans || [];
       // 그 나이 인기·적합도순 후보인가: export 의 elig 비트(실제 순위가 있는 나이). 예전 조각이면 문턱으로 다시 판정
       const elig = (i) => b.elig != null ? ((b.elig >> i) & 1) === 1 : (obs[i] && (cents[i] ?? 0) >= centMin && loans[i] >= minLoans);
