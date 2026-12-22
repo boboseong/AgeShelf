@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import Limits from '../components/Limits.astro';
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
+import { FIREBASE_CONFIG } from '../firebase.config';
 import { splitTitle, bandLabel } from '../lib/biblio.js';
 const base = SITE_BASE;
 const m = meta as any;
@@ -53,6 +54,7 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
     <a href="#features">할 수 있는 일</a>
     <a href="#terms">용어 풀이</a>
     <a href="#limits">데이터와 한계</a>
+    {FIREBASE_CONFIG?.measurementId && <a href="#stats">방문 통계</a>}
   </nav>
 
   <section id="why">
@@ -165,6 +167,16 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
     <h3>데이터와 한계</h3>
     <Limits />
   </section>
+
+  {FIREBASE_CONFIG?.measurementId && (
+    <section id="stats">
+      <h3>방문 통계</h3>
+      <p>
+        어떤 페이지와 기능이 많이 쓰이는지 보려고 Google 애널리틱스를 씁니다. 쿠키로 방문을 세고 본 페이지와 검색어, 유입 경로, 대략의 지역, 기기 종류를 모으며, 광고에는 쓰지 않습니다.
+        원하지 않으면 <a href="https://tools.google.com/dlpage/gaoptout?hl=ko" target="_blank" rel="noopener">Google의 차단 프로그램</a>으로 끌 수 있습니다.
+      </p>
+    </section>
+  )}
 </Base>
 
 <style>
