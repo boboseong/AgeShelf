@@ -133,7 +133,7 @@ const topics: string[] = (meta as any).topics ?? [];
       return out.slice(0, 5).join('');
     }
     // 선택한 도서관이 이 책을 가졌나 (없으면 표지 아래 도서관 버튼은 비활성). 도서관을 안 골랐으면 undefined
-    function heldBy(b) { const lib = window.AgeShelfLib.get(); return lib ? (b.libs || []).includes(lib.code) : undefined; }
+    function heldBy(b) { const lib = window.AgeShelfLib.get(); return lib ? b.libs?.includes(lib.code) : undefined; }
 
     function render(b) {
       const { main, sub } = splitTitle(b.title);
@@ -164,10 +164,10 @@ const topics: string[] = (meta as any).topics ?? [];
       const rows = BI.map((i) => `<tr class="${inBest(i) ? 'on' : ''}"><td>${ageLabel(profAges[i])}</td>`
         + (obs[i] ? `<td>${loans[i].toLocaleString()}</td><td>${Math.floor((cents[i] ?? 0) * 100)}%</td>` : '<td class="na">–</td><td class="na">–</td>')
         + (obs[i] && elig(i) ? `<td class="rec">${Number(fits[i]).toFixed(1)}</td>` : '<td class="na">–</td>') + '</tr>').join('');
-      const cover = b.cover ? `<img class="cover" src="${esc(bigCover(b.cover))}" data-small="${esc(b.cover)}" alt="" onerror="if(this.dataset.small&&this.src!==this.dataset.small){this.src=this.dataset.small}">` : '<div class="cover"></div>';
+      const cover = window.AgeShelfCovers.image(b.isbn13, b.title, b.authors, b.cover, { large: bigCover });
       root.innerHTML = `
       <section class="bd-card bd-head">
-        <div class="bd-cover">${cover}${window.AgeShelfActs(b.isbn13, b.title, heldBy(b))}</div>
+        <div class="bd-cover">${cover}<small class="jacket-note">대체 표지</small>${window.AgeShelfActs(b.isbn13, b.title, heldBy(b))}</div>
         <div class="bd-info">
           <h2>${esc(main)}</h2>${sub ? `<div class="st">${esc(sub)}</div>` : ''}
           <div class="by">${by}</div>
@@ -196,7 +196,9 @@ const topics: string[] = (meta as any).topics ?? [];
       </section>
       <p class="bd-foot">ISBN ${esc(b.isbn13)}${b.detail ? ` · <a href="${esc(b.detail)}" target="_blank" rel="noopener">정보나루 도서 상세 ↗</a>` : ''} · <a href="${base}/about#terms">계산 방식 →</a></p>`;
       paintRead(b);
-      renderHoldings(b.libs || [], b);
+      renderHoldings(b.libs, b).catch(() => {
+        document.getElementById('holdList').textContent = '소장 정보를 불러오지 못했습니다. 새로고침해 주세요.';
+      });
     }
     // ── 읽은 책 (PLAN 12): [읽었어요] → 별 5개 → 별을 눌러야 읽은 책에 담긴다. 담긴 뒤에는 별점 고치기·한 줄 메모·빼기
     let readPending = false, readBook = null;
@@ -245,6 +247,7 @@ const topics: string[] = (meta as any).topics ?? [];
     document.addEventListener('ageshelf:want', () => { if (document.activeElement?.id !== 'readMemo') paintRead(); });
     async function renderHoldings(codes, b) {
       const listEl = document.getElementById('holdList');
+      if (!codes) throw new Error('도서관 코드 목록 오류');
       if (!codes.length || !window.AgeShelfLib) {
         document.getElementById('holdCount').textContent = '';
         listEl.innerHTML = '<p class="bd-note" style="margin:0">이 책은 소장 도서관 정보가 없습니다(수집하지 않았거나 가진 곳이 없음).</p>';
@@ -288,7 +291,8 @@ const topics: string[] = (meta as any).topics ?? [];
       fetch(`${base}/data/books/${shard}.json?v=${window.__dataVersion || ''}`).then((r) => r.json()).then(async (shard) => {
         const b = shard[isbn];
         if (!b) { root.innerHTML = '<p class="sub">이 책의 데이터가 없습니다.</p>'; return; }
-        b.libs = await window.AgeShelfLib.codes(base, b.libs);
+        // 소장 코드만 실패해도 표지, 책 정보와 내 책 기능은 보여 준다.
+        b.libs = await window.AgeShelfLib.codes(base, b.libs).catch(() => null);
         render(b);
       }).catch(() => { root.innerHTML = '<p class="sub">데이터를 불러오지 못했습니다.</p>'; });
     }

@@ -1,0 +1,10 @@
+---
+import * as biblio from '../lib/biblio.js';
+import { createCovers } from '../lib/covers.js';
+import placeholders from '../data/cover-placeholders.json';
+import { SITE_BASE } from '../config';
+
+const { isbn, title, authors, url, eager = false } = Astro.props;
+const covers = createCovers(biblio, SITE_BASE, placeholders);
+---
+<Fragment set:html={covers.image(isbn, title, authors, url, { eager })} />

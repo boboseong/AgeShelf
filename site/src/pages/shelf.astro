@@ -92,7 +92,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     }
     function row([isbn, x]) {
       const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
-      const cv = x.cv ? `<img class="cover" src="${esc(window.AgeShelfBiblio.listCover(x.cv))}" data-small="${esc(x.cv)}" alt="" loading="lazy">` : '<div class="cover"></div>';
+      const cv = window.AgeShelfCovers.image(isbn, x.t, x.by, x.cv);
       return `<div class="card sh-row" data-isbn="${esc(isbn)}">
         <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>
         <div class="cbody">
@@ -154,7 +154,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     let heldCode = '', held = null;   // 고른 도서관의 소장 ISBN
     function wantCard([isbn, x], mode) {
       const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
-      const cv = x.cv ? `<img class="cover" src="${esc(window.AgeShelfBiblio.listCover(x.cv))}" data-small="${esc(x.cv)}" alt="" loading="lazy">` : '<div class="cover"></div>';
+      const cv = window.AgeShelfCovers.image(isbn, x.t, x.by, x.cv);
       const go = mode === 'held' ? `<button type="button" class="wt-go" data-find>도서관에서 찾기 ↗</button>`
         : `<a class="wt-other" href="${href}#holdings">${mode === 'none' ? '다른 도서관 보기' : '소장 도서관 보기'}</a>`;
       return `<div class="card" data-isbn="${esc(isbn)}">

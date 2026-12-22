@@ -1,0 +1,40 @@
+/* 실제 이미지가 들어가는 칸의 폭과 높이에 맞춰 조판한다. */
+.cover.jacket {
+  --paper:#fae8bb; --ink:#203e3c;
+  position:relative; container-type:size; isolation:isolate; overflow:hidden;
+  color:var(--ink); background:var(--paper); text-align:center;
+}
+.jacket.scene-1 { --paper:#d7edef; --ink:#163e55; }
+.jacket.scene-2 { --paper:#303958; --ink:#fff1ce; }
+.jacket.scene-3 { --paper:#f9dfd8; --ink:#613340; }
+.jacket.scene-4 { --paper:#dbe9ca; --ink:#21453b; }
+.jacket.scene-5 { --paper:#e7e1f2; --ink:#41395e; }
+.jacket::after {
+  content:""; position:absolute; inset:0; pointer-events:none; border-radius:inherit;
+  box-shadow:inset 0 0 0 1px #29241815;
+  background:linear-gradient(90deg,#21150029,transparent 3%,#fff3 4%,#271d1521 5%,transparent 6.6%,transparent 99%,#0001);
+}
+.jacket-copy {
+  position:absolute; inset:4% 7% 36% 11%; inset-block-end:min(51cqw,39cqh);
+  display:flex; flex-direction:column; justify-content:center; align-items:stretch;
+  text-wrap:balance; word-break:keep-all; overflow-wrap:anywhere;
+}
+.jacket-copy strong, .jacket-copy small {
+  display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden;
+}
+.jacket-copy strong {
+  font-size:15px; font-size:clamp(11px,min(15cqw,11cqh),19px); font-weight:800;
+  letter-spacing:-.045em; line-height:1.2; -webkit-line-clamp:3;
+}
+.jacket.brief strong { font-size:clamp(13px,min(17cqw,13cqh),22px); }
+.jacket.medium strong { font-size:clamp(10px,min(13cqw,9.6cqh),16px); }
+.jacket.long strong { font-size:clamp(10px,min(11.7cqw,8.4cqh),15px); -webkit-line-clamp:4; }
+.jacket-copy small {
+  margin-top:6px; margin-top:min(6cqw,4.5cqh); font-weight:550;
+  font-size:10px; font-size:clamp(9px,9.5cqw,12px); letter-spacing:-.025em;
+  line-height:1.28; -webkit-line-clamp:2;
+}
+.jacket-art { position:absolute; inset:auto 0 0; width:100%; height:auto; display:block; }
+.sb > .cover.jacket { width:100%; height:auto; aspect-ratio:8/11; box-shadow:0 1px 3px #22211f2e; }
+.bd-cover .jacket-note { display:none; }
+.bd-cover .jacket + .jacket-note { display:block; font-size:11px; color:var(--muted); text-align:center; margin-top:4px; }

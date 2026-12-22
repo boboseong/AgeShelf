@@ -104,23 +104,19 @@
       ? `#${rank}${DOT}<b>${loansWord(b.ln, ageLabel)}</b>${DOT}${fitWord(pct, ageLabel)}`
       : `#${rank}${DOT}${fitWord(pct, ageLabel)}${DOT}${loansWord(b.ln, ageLabel)}`;   // 인기·적합도순: 종합 점수 숫자는 카드에 싣지 않는다(상세·/about 에만)
     return `<div class="card${b.rd ? ' isread' : ''}" data-isbn="${esc(b.i)}">
-      ${window.AgeShelfCover(b.cv, href)}${window.AgeShelfCvActs(b.i, b.t, b.au, b.cv, age, b.rd)}
+      <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${window.AgeShelfCovers.image(b.i, b.t, b.au, b.cv)}</a>${window.AgeShelfCvActs(b.i, b.t, b.au, b.cv, age, b.rd)}
       <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div><div class="rank">${line}</div></a>
       ${window.AgeShelfBadges(b.fm, b.pic, tp, topics, active)}
       ${year && b.yh ? yearDots(b, year, histYears, href)
         : `<a class="prof" href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a>`}</div>${groupLinks(b, more)}</div>`;
   };
-  // 카드 표지 칸: 카드 왼쪽 세로를 꽉 채우는 칸(.cv). 표지는 비율 그대로 칸을 꽉 채우고 넘치는 쪽(주로 좌우)을 자른다(CSS object-fit:cover).
-  // 표지 없는 책은 같은 크기의 빈 칸. 서버 카드 BookCard.astro 와 같은 마크업
-  window.AgeShelfCover = function (cv, href) {
-    if (!cv) return `<a class="cv" href="${href}" tabindex="-1" aria-hidden="true"><div class="cover"></div></a>`;
-    const big = esc(window.AgeShelfBiblio.listCover(cv)), small = esc(cv);
-    return `<a class="cv" href="${href}" tabindex="-1" aria-hidden="true"><img class="cover" src="${big}" data-small="${small}" alt="" loading="lazy"></a>`;
-  };
-  // 큰 표지 주소가 안 열리면 원래(작은) 주소로
+  // 큰 썸네일과 원래 이미지가 모두 실패한 경우에만 대체 표지를 그린다.
   document.addEventListener('error', (e) => {
     const t = e.target;
-    if (t && t.tagName === 'IMG' && t.dataset.small && t.getAttribute('src') !== t.dataset.small) t.src = t.dataset.small;
+    if (t?.tagName !== 'IMG' || !t.hasAttribute('data-book')) return;
+    const { small, book, name, author } = t.dataset;
+    if (small && t.getAttribute('src') !== small) t.src = small;
+    else t.outerHTML = window.AgeShelfCovers.jacket(book, name, author);
   }, true);
   // 카드 맨 아래 줄: '작가당 1권'·'시리즈당 1권'으로 숨긴 책이 있으면 "같은 작가 책 +N권" (누르면 그 작가·시리즈만 보기),
   // 오른쪽 끝에 작은 링크 [도서관 ↗][알라딘 ↗] (예전 표지 아래 버튼)

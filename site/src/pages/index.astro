@@ -2,22 +2,23 @@
 import Base from '../layouts/Base.astro';
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
-import { splitTitle, listCover } from '../lib/biblio.js';
+import { splitTitle } from '../lib/biblio.js';
+import Cover from '../components/Cover.astro';
 const base = SITE_BASE;
 const m = meta as any;
 const ages: number[] = meta.ages;
 const labels: Record<string, string> = m.labels ?? {};
 const ageData = await Promise.all(ages.map(async (a) => (await import(`../data/ages/${a}.json`)).default));
 const SHELF_N = 5;
-// 나이마다 인기·적합도순(고정 순서) 상위에서 표지 있는 책 5권. d.fit 은 이미 작가당·시리즈당 1권인 인기·적합도순(나이 페이지 첫 화면은 인기순 d.pop).
+// 나이마다 인기·적합도순(고정 순서) 상위 5권. 표지 유무와 무관하게 순위를 따른다.
 // 그래서 줄 머리의 "전체 보기 →"도 그 나이 페이지의 인기·적합도순(?tab=fit)으로 연다
 const shelves = ageData.map((d: any) => {
   const seen = new Set<string>(), books: any[] = [];
   for (const b of d.fit ?? []) {
-    if (!b.cover || seen.has(b.sk || b.isbn13)) continue;
+    if (seen.has(b.sk || b.isbn13)) continue;
     seen.add(b.sk || b.isbn13);
     const { main, sub } = splitTitle(b.title);   // 표지 아래는 본제목만, 마우스를 올리면 부제까지 (책 상세·카드와 같은 규칙)
-    books.push({ isbn: b.isbn13, title: sub ? `${main}: ${sub}` : main, short: main, cover: b.cover });
+    books.push({ isbn: b.isbn13, title: sub ? `${main}: ${sub}` : main, short: main, authors: b.authors, cover: b.cover });
     if (books.length >= SHELF_N) break;
   }
   return { age: d.age as number, n: (d.n_eligible ?? 0) as number, books };
@@ -43,7 +44,7 @@ const shelves = ageData.map((d: any) => {
         <div class="srow">
           {s.books.map((b) => (
             <a class="sb" href={`${base}/b/?isbn=${b.isbn}`} title={b.title}>
-              <img src={listCover(b.cover)} data-small={b.cover} alt="" loading={k < 2 ? 'eager' : 'lazy'} width="120" height="165" />
+              <Cover isbn={b.isbn} title={b.title} authors={b.authors} url={b.cover} eager={k < 2} />
               <span>{b.short}</span>
             </a>
           ))}
@@ -80,7 +81,7 @@ const shelves = ageData.map((d: any) => {
   .shead:hover .go { text-decoration:underline; }
   .srow { display:grid; grid-template-columns:repeat(5, minmax(0,120px)); justify-content:space-between; gap:16px; }   /* 첫 표지와 마지막 표지가 줄 양끝에 맞는다 */
   .sb { display:flex; flex-direction:column; gap:6px; min-width:0; }
-  .sb img { width:100%; height:auto; aspect-ratio:8/11; object-fit:cover; border-radius:4px; background:#eee8dc; box-shadow:0 1px 3px rgba(34,33,31,.18); display:block; }
+  .sb :global(img.cover) { width:100%; height:auto; aspect-ratio:8/11; object-fit:cover; border-radius:4px; background:#eee8dc; box-shadow:0 1px 3px rgba(34,33,31,.18); display:block; }
   .sb span { font-size:13px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
   .sb:hover span { color:var(--accent); }
   @media (max-width:560px) {

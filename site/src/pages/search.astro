@@ -98,11 +98,11 @@ const nBooks: number = searchMeta.n;
       cardChunk(k).then((c) => {
         if (!el.isConnected) return;
         const j = r - k * T.chunk, cv = coverURL(c.cv[j]);
-        const box = el.querySelector('.cv');
-        if (box) box.innerHTML = cv ? `<img class="cover" src="${esc(window.AgeShelfBiblio.listCover(cv))}" data-small="${esc(cv)}" alt="" loading="lazy">` : '<div class="cover"></div>';
+        const box = el.querySelector('.cv'), b = rows[r], author = c.au?.[j] ?? b.authors;
+        if (box) box.innerHTML = window.AgeShelfCovers.image(b.isbn, b.title, author, cv);
         const bars = el.querySelector('.bars'); if (bars) bars.innerHTML = barsHTML(c.pf[j]);
         // 저자 줄: 조각의 저자 원문을 책 상세·나이 목록 카드와 같은 규칙으로(card.js AgeShelfByline). 조각이 오기 전엔 제목 색인의 짧은 저자
-        const b = rows[r], me = el.querySelector('.meta'); if (me && b) me.innerHTML = window.AgeShelfByline(c.au ? c.au[j] : b.authors, b.pub, c.y[j] || '');
+        const me = el.querySelector('.meta'); if (me) me.innerHTML = window.AgeShelfByline(author, b.pub, c.y[j] || '');
         if (el.closest('#kwOut')) {
           const q = norm($('#q').value);
           const match = (c.kw?.[j] || b.kw || '').split(' ').filter(w => norm(w).includes(q)).slice(0, 3);

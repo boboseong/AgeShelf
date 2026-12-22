@@ -1,7 +1,8 @@
 ---
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
-import { splitTitle, credits, listCover, pubYear } from '../lib/biblio.js';
+import { splitTitle, credits, pubYear } from '../lib/biblio.js';
+import Cover from './Cover.astro';
 const base = SITE_BASE;
 const { b, rank, age, sortBy = 'popular' } = Astro.props;   // sortBy: 'popular' 인기순(나이 페이지 첫 화면) · 'fit' 인기·적합도순
 const allAges: number[] = meta.profile_ages;
@@ -17,7 +18,7 @@ const max = Math.max(...prof, 1e-9);
 const centPct = Math.floor((b.cent ?? 0) * 100);
 const href = `${base}/b/?isbn=${b.isbn13}`;
 // 나이 페이지 첫 화면 카드. card.js 의 AgeShelfCard(같은 sortBy)·AgeShelfBadges·AgeShelfActs 와 같은 마크업이어야 한다.
-// 배지는 최대 3개: 형태 1 + 주제 2 (하나도 없으면 배지 줄을 그리지 않는다). 표지 칸은 AgeShelfCover 와 같다.
+// 배지는 최대 3개: 형태 1 + 주제 2 (하나도 없으면 배지 줄을 그리지 않는다).
 // 표지 아래 [별점][담기](.cvacts)는 card.js AgeShelfCvActs 와 같은 마크업 — 읽은 책 기록(PLAN 12)은 브라우저에서 AgeShelfSyncRead 가 맞춘다.
 // 맨 아래 줄(.grp)은 늘 있고 오른쪽 끝에 [도서관][알라딘] 작은 링크(AgeShelfActs inline). 도서관 링크는 도서관을 고르면 브라우저에서 AgeShelfSyncActs 가 보이게 한다
 const centLabel = centPct >= 80 ? '딱 맞음' : centPct >= 50 ? '잘 맞음' : centPct >= 30 ? '가장자리' : '다른 나이 책';
@@ -35,7 +36,7 @@ const pub = b.pubn || (/정보 없음/.test(b.publisher ?? '') ? '' : b.publishe
 const byline = [credits(b.authors), [pub, pubYear(b.year)].filter(Boolean).join('\u00a0·\u00a0')].filter(Boolean).join(DOT);
 ---
 <div class="card" data-isbn={b.isbn13}>
-  <a class="cv" href={href} tabindex="-1" aria-hidden="true">{b.cover ? <img class="cover" src={listCover(b.cover)} data-small={b.cover} alt="" loading="lazy" /> : <div class="cover"></div>}</a>
+  <a class="cv" href={href} tabindex="-1" aria-hidden="true"><Cover isbn={b.isbn13} title={b.title} authors={b.authors} url={b.cover} /></a>
   <div class="cvacts"><button type="button" class="rd" data-read={b.isbn13} data-t={b.title} data-by={credits(b.authors)} data-cv={b.cover ?? ''} data-age={String(age)} title="읽은 책으로 표시하고 별점 주기">별점</button><button type="button" class="rd wt" data-want={b.isbn13} data-t={b.title} data-by={credits(b.authors)} data-cv={b.cover ?? ''} data-age={String(age)} aria-pressed="false" aria-label="빌릴 책에 담기" title="빌릴 책에 담기">담기</button></div>
   <div class="cbody">
     <a href={href}>
