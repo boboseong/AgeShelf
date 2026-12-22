@@ -1,0 +1,63 @@
+// 로그인 동기화 (PLAN 13) — 가벼운 시작부. Firebase SDK 는 무거워서 여기서 바로 부르지 않고,
+// 로그인한 적이 있는 기기(ageshelf.uid)이거나 내 서재 페이지가 로그인 버튼을 준비할 때만 ./firebase-sync 를 나눠 불러온다.
+// 기록 자체는 늘 card.js 의 AgeShelfRead(localStorage)가 들고 있고, 로그인하면 그것이 계정 문서 shelves/{uid} 의 사본이 된다.
+import { FIREBASE_CONFIG } from '../firebase.config';
+
+export const K = { uid: 'ageshelf.uid', synced: 'ageshelf.sync.uid', dirty: 'ageshelf.sync.dirty' };
+
+export type AuthUser = { name: string; email: string; photo: string };
+export type AuthState = {
+  ready: boolean;          // 설정이 있어 로그인 기능을 쓸 수 있는지
+  loaded: boolean;         // SDK 를 불러와 버튼을 누를 수 있는지
+  user: AuthUser | null;
+  phase: 'out' | 'checking' | 'syncing' | 'synced' | 'offline' | 'error';
+  msg?: string;
+};
+
+const ls = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch (e) {} },
+  del: (k: string) => { try { localStorage.removeItem(k); } catch (e) {} },
+};
+
+// 계정에 아직 못 올린 책: { isbn: 바뀐 횟수 }. 올리는 사이에 또 바뀌면 횟수가 달라져 지우지 않는다
+export const dirty = {
+  all(): Record<string, number> { try { return JSON.parse(ls.get(K.dirty) || '{}') || {}; } catch (e) { return {}; } },
+  add(list: string[]) { if (!list.length) return; const d = dirty.all(); for (const k of list) d[k] = (d[k] || 0) + 1; ls.set(K.dirty, JSON.stringify(d)); },
+  clear(sent: Record<string, number>) { const d = dirty.all(); for (const [k, n] of Object.entries(sent)) if (d[k] === n) delete d[k]; ls.set(K.dirty, JSON.stringify(d)); },
+  reset() { ls.del(K.dirty); },
+};
+
+let state: AuthState = { ready: !!FIREBASE_CONFIG, loaded: false, user: null, phase: ls.get(K.uid) ? 'checking' : 'out' };
+export function setState(p: Partial<AuthState>) {
+  state = { ...state, ...p };
+  document.dispatchEvent(new CustomEvent('ageshelf:auth', { detail: state }));
+}
+
+type Engine = { signIn(): void; signOut(): Promise<void>; flush(): void };
+let engine: Engine | null = null;
+let loading: Promise<Engine | null> | null = null;
+function load(): Promise<Engine | null> {
+  if (!FIREBASE_CONFIG) return Promise.resolve(null);
+  loading ??= import('./firebase-sync')
+    .then((m) => { engine = m.start(FIREBASE_CONFIG!); setState({ loaded: true }); return engine; })
+    .catch(() => { setState({ phase: 'error', msg: '로그인 기능을 불러오지 못했어요' }); return null; });
+  return loading;
+}
+
+// 이 기기에서 기록이 바뀌면(detail.changed) 로그인 중일 때 올릴 목록에 넣는다
+document.addEventListener('ageshelf:read', (e) => {
+  const ch = (e as CustomEvent).detail?.changed as string[] | undefined;
+  if (!ch || !ls.get(K.uid)) return;
+  dirty.add(ch);
+  engine?.flush();
+});
+
+(window as any).AgeShelfAuth = {
+  get state() { return state; },
+  prepare: () => load(),                               // 내 서재: 버튼을 누르는 순간 팝업이 막히지 않게 미리 불러 둔다
+  signIn: () => { if (engine) engine.signIn(); else load().then((en) => en?.signIn()); },
+  signOut: () => engine?.signOut(),
+};
+
+if (FIREBASE_CONFIG && ls.get(K.uid)) load();
