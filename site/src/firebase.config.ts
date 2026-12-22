@@ -17,4 +17,5 @@ export const FIREBASE_CONFIG: null | {
   storageBucket: 'ageshelf-3b316.firebasestorage.app',
   messagingSenderId: '383048966334',
   appId: '1:383048966334:web:66ab61026f01fbe3767eef',
+  measurementId: 'G-Z2GB0NDGP0',
 };
