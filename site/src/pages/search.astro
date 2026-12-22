@@ -18,14 +18,13 @@ const nBooks: number = searchMeta.n;
 <Base title="책 검색">
   <h2>책 검색</h2>
   <p class="sub">어린이책 {nBooks.toLocaleString()}권을 제목·저자·출판사와 책소개 키워드로 찾습니다.</p>
-  <div class="tabs" style="align-items:center;gap:12px;flex-wrap:wrap">
-    <input id="q" type="search" placeholder="예: 달님 안녕, 안녕달, 보림" autocomplete="off"
-      style="flex:1;min-width:240px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:15px" />
-    <label><input id="picOnly" type="checkbox" /> 그림책만</label>
-    <span id="count" class="sub" style="margin:0">색인 불러오는 중…</span>
+  <div id="libBar" class="libbar" hidden><span><span><b id="libName"></b>에 있는 책만 찾습니다</span><button type="button" class="xbtn" id="libOff" aria-label="도서관 해제" title="도서관 해제"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button></span></div>
+  <div class="sbox">
+    <input id="q" type="search" placeholder="예: 달님 안녕, 안녕달, 보림" aria-label="책 제목·저자·출판사" autocomplete="off" />
+    <label><input id="picOnly" type="checkbox" />그림책만</label>
   </div>
   <details class="filters" id="filters">
-    <summary>필터 <span id="filterSummary" class="sub" style="margin:0"></span></summary>
+    <summary>필터 <span id="filterSummary" class="sub"></span></summary>
     <div class="fgroup"><div class="flabel">주제</div>
       <div class="fchips">{topics.map((t, i) => <button class="chip" data-f="topic" data-v={String(i)}>{t}</button>)}</div>
     </div>
@@ -36,18 +35,27 @@ const nBooks: number = searchMeta.n;
       <div class="fchips">{forms.map((f) => <button class="chip" data-f="form" data-v={f}>{f}</button>)}</div>
     </div>
     <div class="fgroup"><div class="flabel">성격</div>
-      <div class="fchips">{flagTags.map((t, i) => <button class="chip" data-f="flag" data-v={String(i)}>{t}</button>)}<button class="chip" id="clearFilters">필터 지우기</button></div>
+      <div class="fchips">{flagTags.map((t, i) => <button class="chip" data-f="flag" data-v={String(i)}>{t}</button>)}</div>
     </div>
+    <div class="ffoot" id="filterFoot" hidden><button class="linkbtn" type="button" id="clearFilters">필터 지우기</button></div>
   </details>
+  <p class="sub" id="count">불러오는 중…</p>
   <div id="out" class="grid"></div>
   <div id="kwHead" class="kwhead" hidden></div>
   <div id="kwOut" class="grid"></div>
-  <div style="text-align:center;margin:16px 0"><button class="chip" id="moreBtn" type="button" hidden>더 보기</button></div>
+  <div class="morerow"><button class="chip" id="moreBtn" type="button" hidden>더 보기</button></div>
   <style is:global>
-    .kwhead { margin:18px 0 10px; padding-top:12px; border-top:1px solid var(--line); font-size:14px; font-weight:600; }
-    .kwhead small { font-weight:400; color:var(--muted); font-size:12px; margin-left:6px; }
-    .kwwait { font-size:12px; color:var(--muted); margin-left:6px; }
+    .sbox { display:flex; align-items:center; gap:16px; margin:0 0 12px; }
+    #q { flex:1; min-width:0; height:44px; padding:0 14px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--fg); font-size:16px; }
+    .sbox label { flex:none; display:inline-flex; align-items:center; gap:6px; min-height:44px; font-size:14px; cursor:pointer; }
+    .sbox label input { width:18px; height:18px; margin:0; accent-color:var(--accent2); }
+    #count { margin-bottom:12px; }
+    #count:empty { display:none; }
+    .kwhead { margin:24px 0 12px; font-size:15px; font-weight:600; }
+    #out:empty + .kwhead { margin-top:0; }
+    .kwhead small { display:block; font-weight:400; color:var(--muted); font-size:13px; }
     .bdg { min-height:22px; }
+    .kwhit { font-style:normal; color:var(--accent2); }
   </style>
   <script is:inline define:vars={{ profAges, base, kdc1Names, flagTags, forms, topics }}>
     const $ = (s) => document.querySelector(s);
@@ -64,9 +72,7 @@ const nBooks: number = searchMeta.n;
     const state = { kdc1: new Set(), form: new Set(), flag: new Set(), topic: new Set() };
     const lib = window.AgeShelfLib?.get() || null; let libSet = null;
     if (lib) {
-      const note = document.createElement('div'); note.className = 'notice';
-      note.innerHTML = `<b>${esc(lib.name)}</b> 소장 도서만 표시 중. <button class="chip" id="libOff" type="button">해제</button>`;
-      document.querySelector('main h2').after(note);
+      $('#libName').textContent = lib.name; $('#libBar').hidden = false;
       document.getElementById('libOff').addEventListener('click', () => { window.AgeShelfLib.set(null); location.reload(); });
       window.AgeShelfLib.isbns(base, lib.code).then((s) => { libSet = s; render(); });
     }
@@ -89,8 +95,8 @@ const nBooks: number = searchMeta.n;
       const r = Number(el.dataset.r), k = Math.floor(r / T.chunk);
       cardChunk(k).then((c) => {
         const j = r - k * T.chunk, cv = coverURL(c.cv[j]);
-        const box = el.querySelector('.cvbox');
-        if (box) box.innerHTML = cv ? `<img class="cover" src="${esc(cv)}" alt="" loading="lazy">` : '<div class="cover"></div>';
+        const box = el.querySelector('.cv');
+        if (box) box.innerHTML = cv ? `<img class="cover" src="${esc(window.AgeShelfBiblio.listCover(cv))}" data-small="${esc(cv)}" alt="" loading="lazy">` : '<div class="cover"></div>';
         const bars = el.querySelector('.bars'); if (bars) bars.innerHTML = barsHTML(c.pf[j]);
         // 저자 줄: 조각의 저자 원문을 책 상세·나이 목록 카드와 같은 규칙으로(card.js AgeShelfByline). 조각이 오기 전엔 제목 색인의 짧은 저자
         const b = rows[r], me = el.querySelector('.meta'); if (me && b) me.innerHTML = window.AgeShelfByline(c.au ? c.au[j] : b.authors, b.pub, c.y[j] || '');
@@ -107,20 +113,22 @@ const nBooks: number = searchMeta.n;
       const axis = profAges.map((a) => `<span>${a}</span>`).join('');
       const href = `${base}/b/?isbn=${b.isbn}`;
       const kwHit = q && b.kw && !b.key.includes(q) ? b.kw.split(' ').filter((w) => norm(w).includes(q)).slice(0, 3) : [];
-      // 나이 페이지 카드와 같은 틀: 표지 · 제목 · 저자·출판사 · 짧은 지표 · 배지 · 막대 (표지·막대는 조각이 오면 채운다)
+      // 나이 페이지 카드와 같은 틀: 표지(왼쪽 세로를 채움) · 제목 · 저자·출판사 · 짧은 지표 · 배지 · 막대 (표지·막대는 조각이 오면 채운다)
+      const line = [window.AgeShelfRead.rating(b.isbn) ? `<span class="rdmark">읽은 책 ★${window.AgeShelfRead.rating(b.isbn)}</span>` : '', window.AgeShelfWant.has(b.isbn) ? '<span class="wtmark">빌릴 책에 담음</span>' : '',
+        `<span>총 ${b.total.toLocaleString()}번 빌림</span>`, kwHit.length ? `<i class="kwhit">키워드 일치: ${esc(kwHit.join(', '))}</i>` : ''].filter(Boolean).join('\u00a0· ');
       return `<a class="card pending" href="${href}" data-r="${b.r}">
-        <div class="cvbox"><div class="cover"></div></div>
+        <div class="cv"><div class="cover"></div></div>
         <div class="cbody">${window.AgeShelfTitle(b.title)}
         <div class="meta">${window.AgeShelfByline(b.authors, b.pub, '')}</div>
-        <div class="rank">${window.AgeShelfRead.rating(b.isbn) ? `<span class="rdmark">읽은 책 ★${window.AgeShelfRead.rating(b.isbn)}</span> · ` : ''}${window.AgeShelfWant.has(b.isbn) ? '<span class="wtmark">빌릴 책에 담음</span> · ' : ''}<span>총 ${b.total.toLocaleString()}번 빌림</span>${kwHit.length ? ` · <i style="font-style:normal;color:var(--accent2)">키워드 일치: ${esc(kwHit.join(', '))}</i>` : ''}</div>
+        <div class="rank">${line}</div>
         <div class="badges bdg"></div>
-        <div class="bars"></div><div class="axis">${axis}</div></div></a>`;
+        <div class="prof"><div class="bars"></div><div class="axis">${axis}</div></div></div></a>`;
     }
     function syncChips() {
       document.querySelectorAll('.chip[data-f]').forEach((c) => c.classList.toggle('on', state[c.dataset.f].has(c.dataset.v)));
       const parts = [];
       state.kdc1.forEach((v) => parts.push(kdc1Names[v] || v)); state.form.forEach((v) => parts.push(v)); state.flag.forEach((v) => parts.push(flagTags[Number(v)] || v)); state.topic.forEach((v) => parts.push(topics[Number(v)] || v));
-      $('#filterSummary').textContent = parts.length ? '· ' + parts.join(', ') : '';
+      $('#filterSummary').textContent = parts.join(', '); $('#filterFoot').hidden = !parts.length;
     }
     function append(box, list, from, n) {
       const chunk = list.slice(from, from + n), q = norm($('#q').value);
@@ -147,9 +155,9 @@ const nBooks: number = searchMeta.n;
         && (!state.topic.size || [...state.topic].every((f) => ((b.tpb || 0) >> Number(f)) & 1));
     }
     function countLine(q) {
-      const wait = q && !kwReady && !kwFailed ? '<span class="kwwait">내용에서 더 찾는 중…</span>' : '';
-      const kw = q && kwReady ? ` · 내용에서 ${kwHits.length.toLocaleString()}건 더` : '';
-      $('#count').innerHTML = `${hits.length.toLocaleString()}건${kw}${wait}`;
+      const n = hits.length, k = kwHits.length;
+      const wait = lib && !libSet ? '불러오는 중…' : q && !kwReady && !kwFailed ? '내용에서 더 찾는 중…' : '';
+      $('#count').textContent = [n ? `${n.toLocaleString()}권` : '', wait || (n && k ? `내용에서 ${k.toLocaleString()}권 더` : '')].filter(Boolean).join(' · ') || (k ? '' : '맞는 책이 없습니다.');
     }
     // 내용으로만 맞은 책: 제목·저자·출판사에는 없고 책소개 키워드에 검색어가 있는 책 (대출 많은 순)
     function kwMatch(q) {
@@ -211,7 +219,7 @@ const nBooks: number = searchMeta.n;
         countLine(q);
         if (shown >= hits.length) kwShown += append($('#kwOut'), kwHits, 0, PAGE);
         syncMore();
-      }).catch((e) => { kwFailed = true; countLine(norm($('#q').value)); console.error(e); });
+      }).catch((e) => { kwFailed = true; const q = norm($('#q').value); if (q) countLine(q); console.error(e); });
     }).catch(() => { $('#count').textContent = '색인을 불러오지 못했습니다.'; });
   </script>
 </Base>

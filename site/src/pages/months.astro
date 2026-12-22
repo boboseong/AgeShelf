@@ -1,6 +1,6 @@
 ---
 // '개월 수로 찾기'는 2026-12-16 에 없앴다. 예전 북마크·링크를 위해 홈으로 보내는 페이지만 남긴다.
-import { SITE_BASE } from '../config';
+import { SITE_BASE, SITE_NAME } from '../config';
 const home = `${SITE_BASE}/`;
 ---
 <!doctype html>
@@ -11,7 +11,7 @@ const home = `${SITE_BASE}/`;
   <meta name="robots" content="noindex" />
   <meta http-equiv="refresh" content={`0; url=${home}`} />
   <link rel="canonical" href={home} />
-  <title>AgeShelf</title>
+  <title>{SITE_NAME}</title>
   <script is:inline define:vars={{ home }}>location.replace(home);</script>
   <style>body { font-family:system-ui, sans-serif; margin:40px 16px; color:#22211f; background:#faf8f4; } a { color:#2f6f6a; }</style>
 </head>

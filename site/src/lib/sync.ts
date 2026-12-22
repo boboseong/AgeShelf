@@ -1,5 +1,5 @@
 // 로그인 동기화 (PLAN 13) — 가벼운 시작부. Firebase SDK 는 무거워서 여기서 바로 부르지 않고,
-// 로그인한 적이 있는 기기(ageshelf.uid)이거나 내 서재 페이지가 로그인 버튼을 준비할 때만 ./firebase-sync 를 나눠 불러온다.
+// 로그인한 적이 있는 기기(ageshelf.uid)이거나 내 책 페이지가 로그인 버튼을 준비할 때만 ./firebase-sync 를 나눠 불러온다.
 // 기록 자체는 늘 card.js 의 AgeShelfRead(localStorage)가 들고 있고, 로그인하면 그것이 계정 문서 shelves/{uid} 의 사본이 된다.
 import { FIREBASE_CONFIG } from '../firebase.config';
 
@@ -64,7 +64,7 @@ document.addEventListener('ageshelf:want', (e) => {
 
 (window as any).AgeShelfAuth = {
   get state() { return state; },
-  prepare: () => load(),                               // 내 서재: 버튼을 누르는 순간 팝업이 막히지 않게 미리 불러 둔다
+  prepare: () => load(),                               // 내 책: 버튼을 누르는 순간 팝업이 막히지 않게 미리 불러 둔다
   signIn: () => { if (engine) engine.signIn(); else load().then((en) => en?.signIn()); },
   signOut: () => engine?.signOut(),
 };

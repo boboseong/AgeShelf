@@ -1,53 +1,86 @@
 ---
 import meta from '../data/meta.json';
-import { SITE_BASE } from '../config';
+import { SITE_BASE, SITE_NAME } from '../config';
 const base = SITE_BASE;
-const { title = 'AgeShelf' } = Astro.props;
+const { title } = Astro.props;
 const ages: number[] = meta.ages;
 const current = Astro.url.pathname;
 // 서지 정리 규칙(src/lib/biblio.js) 원문을 그대로 head 에 넣어 브라우저에서도 같은 함수를 쓴다 (서버 카드는 같은 파일을 import)
 import biblioSrc from '../lib/biblio.js?raw';
 const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\nconst LABELS = ${JSON.stringify((meta as any).labels ?? {})};\n`
-  + `window.AgeShelfBiblio = { splitTitle, credits, listCover, bandLabel: (band, labels) => bandLabel(band, labels || LABELS) };\n})();`;
+  + `window.AgeShelfBiblio = { splitTitle, credits, listCover, pubYear, bandLabel: (band, labels) => bandLabel(band, labels || LABELS) };\n})();`;
 ---
 <html lang="ko">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{title} · AgeShelf</title>
+  <title>{title ? `${title} · ${SITE_NAME}` : SITE_NAME}</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <style is:global>
     :root { --bg:#fbfaf7; --fg:#22211f; --muted:#6f6b63; --line:#e6e2da; --accent:#d9722b; --accent2:#3f7d6a; --card:#fff; }
     * { box-sizing:border-box; }
     [hidden] { display:none !important; }   /* .grid 등 display 클래스가 hidden 속성을 이기지 못하게 */
-    body { margin:0; background:var(--bg); color:var(--fg); font-family: "Pretendard Variable", "Pretendard", -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; line-height:1.5; }
+    body { margin:0; background:var(--bg); color:var(--fg); font-family: "Pretendard Variable", "Pretendard", -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; line-height:1.5; word-break:keep-all; overflow-wrap:break-word; }   /* 우리말은 어절 단위로 줄을 바꾼다 ("옮/김"처럼 끊기지 않게) */
+    button, input, select, textarea { font-family:inherit; }   /* 버튼·칩·고르기 칸도 본문과 같은 글꼴로 (기본값은 시스템 글꼴) */
     a { color:inherit; text-decoration:none; }
+    a:focus-visible, button:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+    nav.ages a:focus-visible, .agetabs button:focus-visible, .swipe .chip:focus-visible { outline-offset:-2px; }   /* 가로로 넘기는 줄은 바깥 테두리가 잘린다 */
+    input[type="search"]::-webkit-search-cancel-button { filter:grayscale(1); cursor:pointer; }
+    input[type="search"]:focus-visible, input[type="text"]:focus-visible { outline:2px solid var(--accent2); outline-offset:-1px; }
     header { border-bottom:1px solid var(--line); background:#fff; position:sticky; top:0; z-index:2; }
     .wrap { max-width:1040px; margin:0 auto; padding:0 16px; }
-    .brand { display:flex; align-items:baseline; gap:10px; padding:14px 0 8px; }
+    /* 머리글: 이름·한 줄 소개 | 내 책·사이트 소개·검색. 오른쪽 묶음은 높이 32px 로 맞춘다 */
+    .brand { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 16px; padding:14px 0 10px; }
+    .bname { display:flex; align-items:baseline; gap:10px; }
     .brand h1 { margin:0; font-size:20px; letter-spacing:-0.01em; }
     .brand small { color:var(--muted); }
-    nav.ages { display:flex; gap:6px; overflow-x:auto; padding-bottom:10px; }
-    nav.ages a { padding:6px 12px; border:1px solid var(--line); border-radius:6px; background:#fff; white-space:nowrap; font-size:14px; }
+    .btools { display:flex; align-items:center; gap:12px; }
+    .btools form { margin:0; min-width:0; }
+    .hsearch { display:block; width:200px; height:32px; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--fg); font-size:13px; }
+    nav.ages { display:flex; gap:6px; overflow-x:auto; padding-bottom:10px; scrollbar-width:none; }
+    nav.ages::-webkit-scrollbar { display:none; }
+    /* 고른 나이는 글자가 굵어지므로 폭을 미리 잡아 옆 칸이 밀리지 않게 한다 */
+    nav.ages a { min-width:52px; padding:6px 0; border:1px solid var(--line); border-radius:8px; background:#fff; text-align:center; white-space:nowrap; font-size:14px; }
+    nav.ages a:first-child { min-width:66px; }
     nav.ages a.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
-    main { padding:20px 0 60px; }
-    h2 { font-size:22px; margin:0 0 4px; letter-spacing:-0.01em; }
-    .sub { color:var(--muted); font-size:14px; margin-bottom:16px; }
-    .tabs { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
-    .tabs button { padding:8px 14px; border:1px solid var(--line); background:#fff; border-radius:8px; cursor:pointer; font-size:14px; }
-    .tabs button.on { background:var(--fg); color:#fff; border-color:var(--fg); }
-    /* 나이 페이지 탭 4개: 좁은 화면에서는 한 줄로 두고 가로로 넘긴다 */
-    @media (max-width:560px) {
-      .tabs.agetabs { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; gap:6px; margin:12px -16px; padding:0 16px; scrollbar-width:none; }
-      .tabs.agetabs::-webkit-scrollbar { display:none; }
-      .tabs.agetabs button { flex:none; white-space:nowrap; padding:7px 11px; font-size:13px; }
-      .tabs.agetabs label { flex:none; white-space:nowrap; }
+    main.wrap { padding-top:24px; padding-bottom:56px; }
+    h2 { font-size:24px; line-height:1.3; margin:0 0 4px; letter-spacing:-0.01em; }
+    .sub { color:var(--muted); font-size:14px; margin:0 0 16px; }
+    @media (max-width:760px) {   /* 한 줄에 다 안 들어가는 폭: 둘째 줄을 검색 칸이 끝까지 채운다 */
+      .btools { width:100%; }
+      .btools form { flex:1; }
+      .hsearch { width:100%; }
     }
+    @media (max-width:560px) {
+      nav.ages a, nav.ages a:first-child { flex:1 0 auto; min-width:0; padding:6px 7px; }   /* 일곱 칸이 한 줄에 다 들어가 양끝이 맞게 */
+      main.wrap { padding-top:18px; padding-bottom:44px; }
+      h2 { font-size:22px; }
+    }
+    .tabs { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+    .tabs button { height:36px; padding:0 14px; border:1px solid var(--line); background:#fff; color:var(--fg); border-radius:8px; cursor:pointer; font-size:14px; }
+    .tabs button.on { background:var(--fg); color:#fff; border-color:var(--fg); }
+    /* 나이 페이지 탭 4개·기간 칩: 좁은 화면에서는 한 줄로 두고 가로로 넘긴다 (고른 것이 화면 밖이면 [age].astro 가 보이는 자리로 넘긴다) */
+    @media (max-width:560px) {
+      .tabs.agetabs, .fchips.swipe { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; margin-left:-16px; margin-right:-16px; padding:0 16px; scrollbar-width:none; }
+      .tabs.agetabs::-webkit-scrollbar, .fchips.swipe::-webkit-scrollbar { display:none; }
+      .tabs.agetabs { gap:5px; }
+      .tabs.agetabs button { flex:1 0 auto; white-space:nowrap; padding:0 8px; font-size:13px; }   /* 네 칸이 한 줄에 다 들어가 양끝이 맞게 */
+      .fchips.swipe > * { flex:none; }
+    }
+    @media (max-width:374px) { .tabs.agetabs button { padding:0 6px; letter-spacing:-0.03em; } }
     .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px,1fr)); gap:12px; }
-    .card { display:grid; grid-template-columns:78px 1fr; gap:14px; background:var(--card); border:0; box-shadow:0 0 0 1px var(--line); border-radius:8px; padding:12px; }
-    .card .rank { font-size:12px; color:var(--muted); }
-    .card .title { font-weight:600; font-size:16px; line-height:1.3; margin:2px 0 3px; letter-spacing:-0.01em; }
+    /* 책 카드(나이별 목록·검색·내 책 공통). 왼쪽 열은 표지, 그 아래 [별점][담기]. 오른쪽 열은 글(.cbody)과 맨 아래 줄(.grp).
+       줄은 셋: 글 | 맨 아래 줄이 두 줄일 때 넘치는 몫 | 버튼 줄(--acth). 나이 막대(.prof)는 글 칸의 바닥에 붙어 옆 카드와 높이가 맞고,
+       맨 아래 줄은 왼쪽 버튼과 같은 높이에서 가운데가 맞는다 */
+    .card { --cvw:112px; --acth:28px; position:relative; display:grid; grid-template-columns:var(--cvw) minmax(0,1fr); grid-template-rows:1fr auto; column-gap:14px; background:var(--card); border:0; box-shadow:0 0 0 1px var(--line); border-radius:8px; padding:12px; }
+    .card:has(> .cvacts) { grid-template-rows:1fr auto calc(var(--acth) + 6px); }
+    @media (hover:none) { .card { --acth:34px; } }
+    @media (max-width:560px) { .card { --cvw:104px; column-gap:12px; } }
+    .card .cbody { grid-column:2; grid-row:1; min-width:0; min-height:138px; display:flex; flex-direction:column; }
+    .card .rank { margin-top:3px; font-size:12px; color:var(--muted); }
+    .card .rank span, .card .rank b { white-space:nowrap; }   /* "1,359번 빌림"·"3세에 딱 맞음"이 줄 끝에서 쪼개지지 않게 */
+    .card .title { font-weight:600; font-size:16px; line-height:1.3; margin:0 0 3px; letter-spacing:-0.01em; }
     .card .tsub { font-size:12px; color:var(--muted); line-height:1.35; margin:-1px 0 3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }   /* 부제: 한 줄 */
     .card .meta { font-size:13px; color:var(--muted); }
     .cover { width:78px; height:107px; background:#eee8dc; border-radius:4px; object-fit:cover; display:block; }
@@ -57,29 +90,29 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     .act:hover { border-color:var(--accent2); color:var(--accent2); }
     .act[aria-disabled="true"] { background:#f3f1ec; border-color:#ebe7df; color:#b1aa9e; cursor:not-allowed; }
     .badges { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
-    /* '작가당 1권'·'시리즈당 1권' 대표 카드: 숨긴 책 보기 */
-    .card .grp { grid-column:2; display:flex; flex-wrap:wrap; align-items:center; align-content:flex-start; align-self:start; gap:4px; margin-top:-4px; }
-    .card:has(.grp) { align-content:start; }   /* 남는 높이가 버튼 줄로 가서 버튼이 세로로 늘어나지 않게 */
-    .grp-more { font:inherit; font-size:12px; padding:2px 8px; border:1px dashed var(--accent2); border-radius:999px; background:#fff; color:var(--accent2); cursor:pointer; }
+    /* 맨 아래 줄. '작가당 1권'·'시리즈당 1권' 대표 카드에는 숨긴 책 보기 버튼이 들어간다 */
+    .card > .grp { grid-column:2; grid-row:2; align-self:end; display:flex; align-items:flex-end; gap:4px; min-height:var(--acth); margin-top:6px; }
+    .card:has(> .cvacts) > .grp { grid-row:2 / span 2; }
+    /* 버튼이 둘이고 자리가 모자라면 위아래로. 마지막 줄은 왼쪽 [별점][담기]와 가운데가 맞는다(버튼 높이 24px) */
+    .grps { display:flex; flex-wrap:wrap; gap:4px; min-width:0; padding-bottom:calc((var(--acth) - 24px) / 2); }
+    .grp-more { height:24px; font:inherit; font-size:12px; line-height:1; padding:0 8px; border:1px dashed var(--accent2); border-radius:999px; background:#fff; color:var(--accent2); white-space:nowrap; cursor:pointer; }
     .grp-more:hover { background:#e6f1ec; }
-    /* 나이 목록 카드(BookCard.astro · card.js AgeShelfCard): 왼쪽 표지 칸(.cv)이 카드 안쪽 세로를 꽉 채운다. 검색 카드(.cvbox)는 위의 78px 그대로.
+    /* 표지 칸(.cv)은 카드 안쪽 세로를 꽉 채운다.
        표지는 찌그러뜨리지 않고 칸을 꽉 채운다(object-fit:cover): 비율 그대로 키워 넘치는 쪽(대개 좌우)을 가운데 기준으로 자른다.
-       가장자리까지 제목이 있는 표지는 글자 일부가 잘리는데, 2026-12-16 사용자가 받아들임(흐린 바탕 + contain 안 대신). 맨 아래 줄(.grp)은 늘 있고 카드 바닥에 붙는다 */
-    .card:has(> .cv) { grid-template-columns:var(--cvw) 1fr; grid-template-rows:auto 1fr; align-content:stretch; --cvw:112px; }
-    .card > .cv { grid-row:1 / span 2; position:relative; overflow:hidden; border-radius:4px; background:#eee8dc; min-height:150px; }
+       가장자리까지 제목이 있는 표지는 글자 일부가 잘리는데, 2026-12-16 사용자가 받아들임(흐린 바탕 + contain 안 대신) */
+    .card > .cv { grid-column:1; grid-row:1 / span 2; position:relative; overflow:hidden; border-radius:4px; background:#eee8dc; }
     .cv img.cover { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 50%; border-radius:0; }
     .cv div.cover { position:absolute; inset:0; width:auto; height:auto; border-radius:0; }
-    .card:has(> .cv) > .grp { align-self:end; margin-top:-6px; row-gap:2px; }
     /* 맨 아래 줄 오른쪽 끝: [도서관 ↗][알라딘 ↗] 작은 글자 링크 (상세 페이지 표지 아래 버튼과 같은 동작) */
-    .acts.links { display:inline-flex; flex-direction:row; gap:10px; margin:0 0 0 auto; padding-left:6px; }
+    .acts.links { display:inline-flex; flex-direction:row; align-items:center; justify-content:center; gap:10px; min-height:var(--acth); margin:0 0 0 auto; padding-left:6px; }
     .acts.links .act { display:inline; width:auto; padding:2px 0; border:0; border-radius:0; background:none; color:var(--muted); font-size:12px; line-height:1.5; }
     .acts.links .act:hover { color:var(--accent2); text-decoration:underline; }
     .acts.links .act[aria-disabled="true"] { background:none; color:#b1aa9e; }
     /* 도서관을 골라 링크가 둘이고 같은 줄에 "같은 작가 책" 버튼이 있으면 두 링크를 위아래로 쌓는다 — 한 줄에 다 안 들어가 줄이 하나 더 생기는 것을 막는다 */
     .grp:has(.grp-more):has(.act[data-act="lib"]:not([hidden])) > .acts.links { flex-direction:column; align-items:flex-end; gap:0; }
-    .grp:has(.grp-more):has(.act[data-act="lib"]:not([hidden])) > .acts.links .act { padding:0; line-height:1.45; }
-    @media (max-width:560px) { .card:has(> .cv) { --cvw:104px; gap:12px; } }
-    .badge { font-size:12px; padding:1px 7px; border-radius:4px; background:#f1eee7; color:#4d493f; }
+    .grp:has(.grp-more):has(.act[data-act="lib"]:not([hidden])) > .acts.links .act { padding:0; line-height:calc(var(--acth) / 2); }
+    /* 배지: 누르는 것(button)과 표시만 하는 것(span·a)의 높이가 같게 테두리 자리를 함께 둔다 */
+    .badge { font-size:12px; line-height:18px; padding:1px 7px; border:1px solid transparent; border-radius:4px; background:#f1eee7; color:#4d493f; }
     .badge.pic { background:#fdeadb; color:#9a4a12; }
     .badge.new { background:#eef0fb; color:#3d4a9a; }
     /* 연도별 대출순: 전년 대비 순위 변동 */
@@ -87,20 +120,32 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     .chg.up { color:#b3261e; }
     .chg.down { color:#2a5db0; }
     .chg.new { color:var(--accent2); }
-    /* 연도별 대출순: 책마다 해마다 순위 (보고 있는 해 강조, – 는 순위 밖) */
-    /* 같은 폭 칸(위 연도, 아래 순위)을 한 줄에 --yn 개(최대 6)씩, 오래된 해부터 — 좁은 카드에서도 칸이 넘치지 않게 */
-    .yhist { display:grid; grid-template-columns:repeat(var(--yn, 6), minmax(0,1fr)); gap:3px; max-width:300px; margin:5px 0 4px; font-size:11px; line-height:1.35; text-align:center; }
-    .yhist .yh { padding:1px 0 2px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--fg); white-space:nowrap; overflow:hidden; }
-    .yhist .yh i { display:block; font-style:normal; font-size:10px; line-height:1.35; color:var(--muted); }
-    .yhist .yh.w4 { font-size:9px; line-height:1.65; }
-    .yhist .yh.on { border-color:var(--fg); font-weight:600; }
-    .yhist .yh.out { color:var(--muted); background:#f7f5f0; }
-    .bars { display:flex; align-items:flex-end; gap:2px; height:28px; margin-top:8px; }
+    .card .prof { display:block; margin-top:auto; padding-top:8px; }   /* 나이 막대: 글이 짧은 카드에서도 바닥에 붙는다 */
+    .bars { display:flex; align-items:flex-end; gap:2px; height:28px; }
     .bars i { flex:1; background:#d8d3c8; border-radius:2px 2px 0 0; min-height:2px; }
     .bars i.on { background:var(--accent); }
     .bars i.miss { opacity:.35; }
     .axis { display:flex; gap:2px; font-size:9px; color:var(--muted); }
     .axis span { flex:1; text-align:center; }
+    /* 연도 보기(card.js yearDots): 나이 막대 자리에 연도별 순위 점 그래프. 위 여백 5 + 점 31 + 연도 13.5 = 나이 막대 칸(8 + 28 + 13.5)과 같아 카드 크기가 그대로다.
+       점은 바닥에서 --h(0~1) × 14px 높이. 글씨는 줄의 폭에 맞춘다 — 가장 좁은 PC 카드(178px)에서도 세 자리 순위 열 개가 서로 붙지 않는 크기 */
+    .card .yrs { container-type:inline-size; padding-top:5px; }
+    /* 첫 연도의 왼쪽 끝과 고른 연도("25년")의 오른쪽 끝을 카드 글의 양끝에 맞춘다: 첫 점은 왼쪽에서 6.5px, 끝 점은 오른쪽에서 9.5px 자리이고 그 사이가 고르게 아홉 칸(16 = 6.5 + 9.5, 18 = 9칸 × 2) */
+    .yrs > div { margin:0 calc(9.5px - (100cqw - 16px) / 18) 0 calc(6.5px - (100cqw - 16px) / 18); }
+    .dots { position:relative; display:flex; height:31px; }
+    .dots svg { position:absolute; left:0; bottom:2.5px; width:100%; height:14px; overflow:visible; }
+    .dots path { fill:none; stroke:#d3cbbd; stroke-width:1.25px; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
+    .dots i { position:relative; flex:1; min-width:0; font-style:normal; }
+    .dots i::before { content:''; position:absolute; left:50%; bottom:calc(var(--h) * 14px); width:5px; height:5px; margin-left:-2.5px; border-radius:50%; background:#a0978a; }
+    .dots i.on::before { width:8px; height:8px; margin:0 0 -1.5px -4px; background:var(--accent); }
+    .dots i.out::before { width:3px; height:3px; margin:0 0 1px -1.5px; background:#dcd5c8; }
+    .dots i::after { content:''; position:absolute; inset:0 0 -13px; }   /* 세로줄 어디서나 툴팁이 뜨게 */
+    .dots b { position:absolute; left:-8px; right:-8px; bottom:calc(var(--h) * 14px + 6px); text-align:center; font-weight:500; font-size:9px; font-size:clamp(8px, 5.1cqw, 10.5px); line-height:11px; letter-spacing:-0.04em; color:#5d594f; white-space:nowrap; text-shadow:0 0 2px #fff, 0 0 2px #fff, 1px 0 #fff, -1px 0 #fff; }   /* 흰 테두리: 선이 숫자를 지나도 읽히게 */
+    .dots b.w4 { font-size:8px; font-size:clamp(7px, 4.5cqw, 9px); letter-spacing:-0.06em; }
+    .dots i.on b { bottom:calc(var(--h) * 14px + 7px); font-weight:700; color:#b4560f; }
+    .yrs .axis { gap:0; font-size:9px; font-size:clamp(8px, 5.1cqw, 9px); line-height:13.5px; }
+    .yrs .axis span { display:flex; justify-content:center; min-width:0; white-space:nowrap; }
+    .yrs .axis .on { font-weight:700; color:var(--fg); }
     .aboutlink { font-size:13px; color:var(--accent2); white-space:nowrap; }
     .aboutlink.on { font-weight:600; }
     footer { border-top:1px solid var(--line); color:var(--muted); font-size:12px; padding:20px 0; }
@@ -109,38 +154,47 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     .badge.tag.flag { background:#fdf0f0; color:#8a2b2b; }
     .badge.tag.topic { background:#eef7ee; color:#2f5e3a; }
     /* 카드 태그 버튼: 누르면 필터, 걸린 태그는 진하게(다시 누르면 해제) */
-    button.badge { font:inherit; font-size:12px; line-height:inherit; border:1px solid transparent; cursor:pointer; }
+    button.badge { cursor:pointer; }
     button.badge.tag:hover { border-color:currentColor; }
     button.badge.tag.on { background:#3b4a5c; color:#fff; }
     button.badge.tag.topic.on { background:#2f5e3a; color:#fff; }
-    .card .cbody { min-width:0; }
-    .card .rank { margin-top:3px; }
-    .card .rank span, .card .rank b { white-space:nowrap; }   /* "1,359번 빌림"·"3세에 딱 맞음"이 줄 끝에서 쪼개지지 않게 */
     .card .newbook { color:#3d4a9a; }
     details.filters { border:1px solid var(--line); border-radius:8px; background:#fff; padding:6px 14px; margin:0 0 12px; }
     details.filters summary { cursor:pointer; font-weight:600; font-size:14px; padding:6px 0; }
+    details.filters summary .sub { margin:0 0 0 2px; font-weight:400; }
     .fgroup { display:flex; gap:10px; padding:8px 0; border-top:1px dashed var(--line); align-items:flex-start; }
     .fgroup > div:last-child { min-width:0; flex:1; }
-    .flabel { flex:0 0 52px; font-size:12px; color:var(--muted); padding-top:6px; }
+    .flabel { flex:0 0 52px; font-size:12px; line-height:28px; color:var(--muted); }
+    .ffoot { display:flex; justify-content:flex-end; padding:8px 0 6px; border-top:1px dashed var(--line); font-size:13px; }
     .fchips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
     .fsub { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; margin-right:10px; }
     .fsub b { font-size:12px; color:var(--muted); font-weight:600; }
-    .chip { padding:4px 10px; border:1px solid var(--line); border-radius:999px; background:#fff; font-size:12px; cursor:pointer; }
-    .chip small { color:var(--muted); font-size:10px; }
+    .fchips > .flead { font-size:12px; color:var(--muted); margin-right:2px; }   /* 칩 줄 앞 이름: 기간·묶음 */
+    .chip { display:inline-flex; align-items:center; justify-content:center; gap:5px; height:28px; padding:0 10px; border:1px solid var(--line); border-radius:999px; background:#fff; color:var(--fg); font-size:12px; white-space:nowrap; cursor:pointer; }
+    .chip small { color:var(--muted); font-size:11px; }
+    .chip small:empty { display:none; }
+    .linkbtn { font:inherit; font-size:inherit; padding:0; border:0; background:none; color:var(--accent2); cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+    /* 고르기 칸(지역·도서관·출판사) */
+    .fsel { height:36px; max-width:100%; padding:0 8px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--fg); font-size:13px; }
+    .fsel.sm { height:28px; max-width:260px; font-size:12px; }
+    /* 제목 아래 도서관 한 줄 (나이별 목록·검색) */
+    .libbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:0 0 12px; font-size:14px; }
+    .libbar > span { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+    .xbtn { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; padding:0; border:1px solid var(--line); border-radius:50%; background:#fff; color:var(--muted); cursor:pointer; }
+    .xbtn:hover { color:var(--fg); border-color:var(--fg); }
+    .morerow { margin:16px 0 0; text-align:center; }
+    .morerow .chip { height:36px; padding:0 18px; font-size:13px; }
+    .morerow .sub { margin:0; }
     .chip.on { background:var(--fg); color:#fff; border-color:var(--fg); }
     .chip.on small { color:#ddd; }
     @media (max-width:560px) {
       .fgroup { flex-direction:column; gap:4px; }
-      .flabel { flex:none; padding-top:0; }
+      .flabel { flex:none; line-height:1.5; }
     }
-    #pubSelect { padding:5px 8px; border:1px solid var(--line); border-radius:8px; font-size:12px; max-width:260px; }
-    /* ── 읽은 책 (PLAN 12) ── 카드 표지 위 [✓ 읽었어요] 버튼, 별점 덮개, 알림 띠, 머리글 '내 서재' */
-    .card { position:relative; }
+    /* ── 읽은 책 (PLAN 12) ── 카드 표지 아래 [별점][담기], 별점 덮개, 알림 띠, 머리글 '내 책' */
     /* 표지 아래 한 줄 [별점][담기], 두 칸 같은 크기 (2026-12-22 사용자: 표지를 조금 줄이고 두 버튼을 함께 — 표지 위아래로 떨어져 있으면 어색). 표시한 쪽만 색을 채운다 */
-    .cvacts { grid-column:1; grid-row:3; display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:-8px; }
-    .card:has(> .cvacts) { grid-template-rows:auto 1fr auto; }
-    .card:has(> .cvacts) > .cv { min-height:138px; }
-    .card:has(> .cvacts) > .grp { grid-row:2 / span 2; }
+    .cvacts { grid-column:1; grid-row:3; display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:6px; }
+    .cvacts .rd { height:var(--acth); }
     .rd { position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:0; height:28px; padding:0 2px; border:1px solid var(--line); border-radius:6px; background:#fff; color:#5d594f; font:inherit; font-size:12px; font-weight:600; line-height:1; letter-spacing:-0.03em; white-space:nowrap; cursor:pointer; }
     .rd.wt { color:#9a4a12; }
     .rd.on { background:var(--accent2); border-color:var(--accent2); color:#fff; }
@@ -151,7 +205,7 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
       .rd.on:hover { background:#356a5a; color:#fff; }
       .rd.wt.on:hover { background:#9f4814; color:#fff; }
     }
-    @media (hover:none) { .cvacts .rd { height:34px; } .cvacts .rd::after { content:''; position:absolute; inset:-5px 0; } }   /* 누르는 높이 44px */
+    @media (hover:none) { .cvacts .rd::after { content:''; position:absolute; inset:-5px 0; } }   /* 누르는 높이 44px */
     .wtmark { color:#9a4a12; font-weight:600; white-space:nowrap; }
     .card.isread > .cv, .card.isread > .cbody, .card.isread > .grp { opacity:.5; }
     .card.rd-out { opacity:0; transform:scale(.97); transition:opacity .22s ease, transform .22s ease; }
@@ -174,25 +228,27 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     .rd-ov .rd-stars:hover .star:hover ~ .star svg { fill:none; }
     .star:focus-visible, .rd:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; border-radius:8px; }
     .rd-ov .star:focus-visible { outline-color:#fff; }
-    #readToast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:99; display:flex; align-items:center; gap:10px; width:max-content; max-width:calc(100vw - 24px); padding:4px 8px 4px 16px; border-radius:14px; background:#22211f; color:#fff; font-size:14px; box-shadow:0 8px 24px rgba(0,0,0,.25); }
-    #readToast i { font-style:normal; color:#f0b98f; }
-    #readToast button { flex:none; min-height:44px; padding:0 8px; border:0; background:none; color:#f0b98f; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
-    .shelflink { display:inline-flex; align-items:center; gap:5px; padding:5px 11px; border:1px solid var(--line); border-radius:999px; background:#fff; font-size:13px; font-weight:600; white-space:nowrap; }
+    /* 아래쪽 알림 띠 (읽은 책·빌릴 책 #readToast, 제목 복사 #copyToast) */
+    .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:99; display:flex; align-items:center; gap:10px; width:max-content; max-width:calc(100vw - 24px); min-height:48px; padding:4px 16px; border-radius:8px; background:#22211f; color:#fff; font-size:14px; box-shadow:0 8px 24px rgba(0,0,0,.25); }
+    .toast:has(button) { padding-right:8px; }
+    .toast i { font-style:normal; color:#f0b98f; }
+    .toast button { flex:none; min-height:44px; padding:0 8px; border:0; background:none; color:#f0b98f; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+    .shelflink { display:inline-flex; align-items:center; gap:5px; height:32px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:#fff; font-size:13px; font-weight:600; white-space:nowrap; }
     .shelflink:hover, .shelflink.on { border-color:var(--accent2); }
     .shelflink b { color:#2c5b4c; }
+    .shelflink b:empty { display:none; }
     .shelflink svg { color:var(--accent2); }
-    .readbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 10px; padding:8px 12px; background:#e6f1ec; border-radius:8px; font-size:13px; color:#2c5b4c; }
+    .readbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 12px; padding:8px 12px; background:#e6f1ec; border-radius:8px; font-size:13px; color:#2c5b4c; }
     .readbar .linkbtn { color:#2c5b4c; font-weight:600; white-space:nowrap; }
     .rdmark { color:#2c5b4c; font-weight:600; white-space:nowrap; }
-    @media (max-width:560px) { .hsearch { width:150px !important; } }   /* '내 서재'가 들어와도 머리글 둘째 줄이 한 줄에 들어가게 */
   </style>
-  <script is:inline define:vars={{ dataVersion: (meta as any).build ?? meta.generated, base }}>window.__dataVersion = dataVersion; window.__base = base;</script>
+  <script is:inline define:vars={{ dataVersion: (meta as any).build ?? meta.generated, base, siteName: SITE_NAME }}>window.__dataVersion = dataVersion; window.__base = base; window.__siteName = siteName;</script>
   <script is:inline set:html={biblioInline}></script>
   <script src={`${base}/js/card.js`} is:inline></script>
   <script>import '../lib/sync';</script>
   <script>import '../lib/analytics';</script>
   <script is:inline>
-    // 머리글 '내 서재 N': 읽은 책 권수 (기록이 바뀔 때마다)
+    // 머리글 '내 책 N': 읽은 책 권수 (기록이 바뀔 때마다)
     (function () {
       const paint = () => { const el = document.getElementById('shelfCount'); if (el) { const n = window.AgeShelfRead.count(); el.textContent = n ? n.toLocaleString() : ''; } };
       document.addEventListener('DOMContentLoaded', paint); document.addEventListener('ageshelf:read', paint);
@@ -201,10 +257,10 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
 </head>
 <body>
   <header><div class="wrap">
-    <div class="brand" style="justify-content:space-between;flex-wrap:wrap">
-      <span style="display:flex;align-items:baseline;gap:10px"><a href={`${base}/`}><h1>AgeShelf</h1></a><small>한 살 단위로 보는 우리 아이 도서관 인기 책</small></span>
-      <span style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><a href={`${base}/shelf`} class={'shelflink' + (current.includes('/shelf') ? ' on' : '')} title="읽었다고 표시한 책 모아 보기"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M9 19V5M14 19V8M19.5 19l-3-11M3 20h18"/></svg>내 서재 <b id="shelfCount"></b></a><a href={`${base}/about`} class={'aboutlink' + (current.includes('/about') ? ' on' : '')}>사이트 소개</a>
-      <form action={`${base}/search`} method="get" style="margin:0"><input name="q" type="search" class="hsearch" placeholder="책 제목·저자 검색" style="padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;width:200px" /></form></span>
+    <div class="brand">
+      <span class="bname"><a href={`${base}/`}><h1>{SITE_NAME}</h1></a><small>한 살 단위로 보는 우리 아이 도서관 인기 책</small></span>
+      <span class="btools"><a href={`${base}/shelf`} class={'shelflink' + (current.includes('/shelf') ? ' on' : '')} title="읽었다고 표시한 책 모아 보기"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M9 19V5M14 19V8M19.5 19l-3-11M3 20h18"/></svg>내 책<b id="shelfCount"></b></a><a href={`${base}/about`} class={'aboutlink' + (current.includes('/about') ? ' on' : '')}>사이트 소개</a>
+      <form action={`${base}/search`} method="get"><input name="q" type="search" class="hsearch" placeholder="책 제목·저자 검색" aria-label="책 제목·저자 검색" /></form></span>
     </div>
     <nav class="ages">
       {ages.map((a) => <a href={`${base}/age/${a}`} class={current.includes(`/age/${a}`) ? 'on' : ''}>{(meta as any).labels?.[String(a)] ?? `${a}세`}</a>)}
