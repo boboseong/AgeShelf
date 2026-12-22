@@ -346,19 +346,19 @@ const tabDesc: Record<string, string> = {
       // 같은 책 다른 판은 늘 한 권, 작가·시리즈는 켰을 때 정렬 순서상 맨 앞 한 권.
       // 특정 작가만 보는 중이면 작가당 1권은 의미가 없고, 특정 시리즈만 보는 중이면 둘 다 끈다(그 시리즈 전체를 보려고 누른 것)
       // 읽은 책: 읽은 판과 같은 책의 다른 판(w)도 읽은 것으로 본다. 숨기면 작가·시리즈당 1권의 대표는 다음 책이 된다. '읽은 책 보기'면 별점(rd)을 달아 흐리게
+      const ce = activeCe();
       const rd = window.AgeShelfRead.all(); readAtCompute = window.AgeShelfRead.count(); hiddenRead = 0;
       if (readAtCompute) {
         const rdW = new Map();
         for (const b of index.cards) if (rd[b.i] && b.w >= 0) rdW.set(b.w, rd[b.i].r);
         const rdOf = (b) => rd[b.i]?.r || (b.w >= 0 && rdW.get(b.w)) || 0;
         const seen = new Set();   // 같은 책 다른 판은 한 권으로 센다
-        for (const b of rows) if (rdOf(b) && !(b.w >= 0 && seen.has(b.w))) { hiddenRead++; if (b.w >= 0) seen.add(b.w); }
+        for (const b of rows) if (ceOK(b, ce) && rdOf(b) && !(b.w >= 0 && seen.has(b.w))) { hiddenRead++; if (b.w >= 0) seen.add(b.w); }
         rows = showRead ? rows.map((b) => (rdOf(b) ? { ...b, rd: rdOf(b) } : b)) : rows.filter((b) => !rdOf(b));
       }
       const byA = state.one.has('a') && !state.au && !state.ser, byS = state.one.has('s') && !state.ser;
       // 연령 적합도 하한: 탭마다 목록을 정한 뒤에 걸고(네 목록 공통), 칩 숫자는 하한마다 같은 과정을 거친 권수
       ceCounts = new Map(CE_STEPS.map((t) => [t, window.AgeShelfOnePer(rows.filter((b) => ceOK(b, t)), byA, byS).rows.length]));
-      const ce = activeCe();
       if (ce) rows = rows.filter((b) => ceOK(b, ce));
       const one = window.AgeShelfOnePer(rows, byA, byS);
       more = one.more;
