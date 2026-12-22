@@ -9,6 +9,7 @@ export const FIREBASE_CONFIG: null | {
   appId: string;
   storageBucket?: string;
   messagingSenderId?: string;
+  measurementId?: string;   // Google 애널리틱스(PLAN 13-7). 없으면 방문 통계가 꺼진다
 } = {
   apiKey: 'AIzaSyDZBnmtA3sNf_wem8LQJqkJ6RsAazCQ2x4',
   authDomain: 'ageshelf-3b316.firebaseapp.com',
@@ -16,4 +17,5 @@ export const FIREBASE_CONFIG: null | {
   storageBucket: 'ageshelf-3b316.firebasestorage.app',
   messagingSenderId: '383048966334',
   appId: '1:383048966334:web:66ab61026f01fbe3767eef',
+  measurementId: 'G-Z2GB0NDGP0',
 };

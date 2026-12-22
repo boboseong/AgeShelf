@@ -190,6 +190,7 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
   <script is:inline set:html={biblioInline}></script>
   <script src={`${base}/js/card.js`} is:inline></script>
   <script>import '../lib/sync';</script>
+  <script>import '../lib/analytics';</script>
   <script is:inline>
     // 머리글 '내 서재 N': 읽은 책 권수 (기록이 바뀔 때마다)
     (function () {
