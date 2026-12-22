@@ -321,13 +321,13 @@ def write_age_index(a: int, ranks_a: pd.DataFrame, books: pd.DataFrame, extra: s
     return index, facets
 
 
-POP_CE_MIN = 0.2                  # '많이 빌린 책'(전체 기간·연도별)은 색인 적합도(cent 소수 둘째 자리) 이 값 이상만 — [age].astro compute() 와 같게
+POP_DEFAULT_CE = 80               # 인기순 첫 화면의 '딱 맞음' 필터(%). 해제했을 때 쓸 전체 색인은 그대로 둔다.
 
 
 def popular_candidates(index: dict, ranks_a: pd.DataFrame) -> pd.DataFrame:
-    """'많이 빌린 책'(전체 기간) 목록의 후보를 색인 행에서 그대로 뽑는다: 인기순위(14열) > 0, 적합도(15열) >= POP_CE_MIN,
+    """인기순 첫 화면 후보를 색인 행에서 뽑는다. 작가·시리즈를 묶기 전에 기본 적합도 필터를 적용한다.
     인기순위 오름차순(같으면 색인 순서 — 브라우저의 안정 정렬과 같게). 반환: ranks_a 의 행을 그 순서로."""
-    cand = [(r[14], k, r[0]) for k, r in enumerate(index["rows"]) if r[14] > 0 and r[15] >= POP_CE_MIN]
+    cand = [(r[14], k, r[0]) for k, r in enumerate(index["rows"]) if r[14] > 0 and r[15] >= POP_DEFAULT_CE / 100]
     cand.sort()
     by = ranks_a.drop_duplicates("isbn13").set_index("isbn13", drop=False)
     return by.loc[[i for _, _, i in cand]]
@@ -622,7 +622,7 @@ def main():
         index, facets = write_index(a, r)
         names = index["_names"]
         pop_teaser, pop_more = teaser_one_per(popular_candidates(index, r), books, TEASER_N)
-        payload = {"age": a, "fit": rows(teaser, more), "pop": rows(pop_teaser, pop_more), "facets": facets,
+        payload = {"age": a, "fit": rows(teaser, more), "pop": rows(pop_teaser, pop_more), "pop_ce": POP_DEFAULT_CE, "facets": facets,
                    "n_eligible": index["n_eligible"], "n_index": index["n"]}
         (SITE_DATA / "ages" / f"{a}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     old_books = SITE_DATA / "books.json"            # 개월 수 페이지(2026-12-16 삭제)만 쓰던 풀

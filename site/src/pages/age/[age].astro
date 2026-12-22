@@ -8,6 +8,7 @@ export async function getStaticPaths() {
 }
 const age = Number(Astro.params.age);
 const data = (await import(`../../data/ages/${age}.json`)).default;
+const popularCe: number = data.pop_ce;
 const label = (meta as any).labels?.[String(age)] ?? `${age}세`;
 const centMinPct = Math.round(((meta as any).cent_min ?? 0.3) * 100);
 const facets = data.facets ?? { kdc2: [], form: [], pub: [], flag: [], topic: [] };
@@ -60,7 +61,7 @@ const tabDesc: Record<string, string> = {
     <summary>필터 <span id="filterCount" class="sub"></span></summary>
     <div class="fgroup"><div class="flabel">적합도</div>
       <div class="fchips">
-        {[[80, '딱 맞음'], [50, '잘 맞음 이상'], [30, '가장자리 이상']].map(([t, name]) => <button class="chip" data-ce={String(t)} type="button" title={`카드의 연령 적합도(${label} 기준)가 ${t}% 이상인 책만. 숫자는 지금 목록에서 남는 권수입니다.`}>{name} {t}%+ <small></small></button>)}
+        {[[80, '딱 맞음'], [50, '잘 맞음 이상'], [30, '가장자리 이상']].map(([t, name]) => <button class:list={['chip', { on: t === popularCe }]} data-ce={String(t)} type="button" title={`카드의 연령 적합도(${label} 기준)가 ${t}% 이상인 책만. 숫자는 지금 목록에서 남는 권수입니다.`}>{name} {t}%+ <small></small></button>)}
       </div>
     </div>
     <div class="fgroup"><div class="flabel">한 권씩</div>
@@ -114,7 +115,7 @@ const tabDesc: Record<string, string> = {
   <p class="sub" id="listInfo"></p>
   <!-- 읽은 책(PLAN 12): 이 목록에서 숨긴 읽은 책 권수와 '읽은 책 보기' -->
   <p class="readbar" id="readBar" hidden></p>
-  <!-- 첫 화면: 서버에서 그린 '많이 빌린 책'(전체 기간, 작가·시리즈당 1권) 상위 60권. 색인이 로드되면 같은 순서의 아래 목록으로 바뀐다 -->
+  <!-- 첫 화면: 인기순(전체 기간, 딱 맞음, 작가·시리즈당 1권) 상위 60권. 색인이 로드되면 같은 순서의 아래 목록으로 바뀐다 -->
   <section id="teaser" class="grid" data-hide-read>{(data.pop ?? []).map((b: any, i: number) => <BookCard b={b} rank={i + 1} age={age} sortBy="popular" />)}</section>
   <section id="list" class="grid"></section>
   <div id="more" class="morerow">
@@ -122,11 +123,11 @@ const tabDesc: Record<string, string> = {
     <span id="moreInfo" class="sub"></span>
   </div>
 
-  <script is:inline define:vars={{ age, label, profAges, base, kdc1Names, kdc2Names, flagTags, topics, regionNames, nEligible, nIndex, years, yearMin, perlib, tabDesc }}>
+  <script is:inline define:vars={{ age, label, profAges, base, kdc1Names, kdc2Names, flagTags, topics, regionNames, nEligible, nIndex, years, yearMin, perlib, tabDesc, popularCe }}>
     const $ = (s) => document.querySelector(s);
     const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const PAGE = 100;
-    const POP_CE_MIN = 0.2;   // 많이 빌린 책(전체 기간·연도별)은 연령 적합도 20% 이상만 — 다른 나이 책을 뺀다. export_site.py POP_CE_MIN 과 같아야 첫 화면 카드와 같다
+    const POP_CE_MIN = 0.2;   // 인기순(전체 기간·연도별)은 필터를 풀어도 연령 적합도 20% 이상만 보여 준다
     // 연령 적합도 필터의 하한(%). 판정은 카드에 보이는 값(Math.floor(ce × 100))과 같게 해서 칩·카드 표시가 어긋나지 않게 한다
     const CE_STEPS = [...document.querySelectorAll('.chip[data-ce]')].map((c) => Number(c.dataset.ce));
     const ceOK = (b, t) => !t || Math.floor((b.ce ?? 0) * 100) >= t;
@@ -136,7 +137,10 @@ const tabDesc: Record<string, string> = {
     const ONE_DEFAULT = ['a', 's'];
     const oneIsDefault = () => state.one.size === ONE_DEFAULT.length && ONE_DEFAULT.every((v) => state.one.has(v));
     const state = { kg: new Set(), kdc2: new Set(), form: new Set(), flag: new Set(), topic: new Set(), pub: '', lib: null, tab: 'popular',
-      one: new Set(ONE_DEFAULT), au: '', ser: '', y: 0, g: 'book', ce: 0 };   // ce: 연령 적합도 하한(%, 0 = 없음), one: 'a' 작가당 1권 · 's' 시리즈당 1권(기본 둘 다 켬), au·ser: 이 작가·시리즈 책만, y: 많이 빌린 책의 연도(0 = 전체 기간), g: 도서관당 대출의 묶음(book 낱권 · set 전집)
+      one: new Set(ONE_DEFAULT), au: '', ser: '', y: 0, g: 'book', ce: null };   // au·ser: 이 작가·시리즈 책만, y: 인기순 연도(0 = 전체 기간), g: 도서관당 대출의 묶음(book 낱권 · set 전집)
+    // 직접 고른 값은 탭을 바꿔도 유지한다. null은 탭 기본값, 0은 사용자가 필터를 해제한 주소(ce=0).
+    const activeCe = () => state.ce ?? (state.tab === 'popular' ? popularCe : 0);
+    function clearCe() { state.ce = state.tab === 'popular' ? 0 : null; }
     const SETS = ['kg', 'kdc2', 'form', 'flag', 'topic'];
     let more = new Map();  // 대표 카드 isbn → { a, s } 숨긴 같은 작가·시리즈 책 수
     let index = null, loading = null, libSet = null, libSetCode = null;
@@ -165,7 +169,8 @@ const tabDesc: Record<string, string> = {
       state.one = new Set(ONE_DEFAULT);
       if (params.get('one')) { state.one.clear(); params.get('one').split(',').filter((v) => v === 'a' || v === 's').forEach((v) => state.one.add(v)); }
       state.au = params.get('au') || ''; state.ser = params.get('ser') || '';
-      state.ce = CE_STEPS.includes(Number(params.get('ce'))) ? Number(params.get('ce')) : 0;
+      const ce = params.get('ce');
+      state.ce = ce === '0' || CE_STEPS.includes(Number(ce)) ? Number(ce) : null;
       // 탭: 주소에 tab 이 없으면 인기순(2026-12-16부터 기본). 인기·적합도순은 tab=fit. 예전 tab=popular·cent·perlib 주소도 그대로 열린다.
       // 예전 noisy(다른 나이 책도 보기) 토글은 없어졌다. 관련 파라미터가 있어도 무시한다
       state.tab = (['fit', 'cent', 'popular'].includes(params.get('tab')) || (perlib && params.get('tab') === 'perlib')) ? params.get('tab') : 'popular';
@@ -178,7 +183,7 @@ const tabDesc: Record<string, string> = {
     // 걸린 조건(도서관 제외) 목록: [키, 값, 이름]. 목록 위 해제 칩과 필터 개수에 쓴다
     function conditions() {
       const out = [];
-      if (state.ce) out.push(['ce', '', `적합도 ${state.ce}%+`]);
+      if (activeCe()) out.push(['ce', '', `적합도 ${activeCe()}%+`]);
       state.kg.forEach((v) => out.push(['kg', v, kdc1Names[v] || v]));
       state.kdc2.forEach((v) => out.push(['kdc2', v, kdc2Names[v] || v]));
       state.topic.forEach((v) => out.push(['topic', v, topics[Number(v)] || v]));
@@ -193,14 +198,14 @@ const tabDesc: Record<string, string> = {
       return out;
     }
     function removeCondition(k, v) {
-      if (k === 'ce') state.ce = 0;
+      if (k === 'ce') clearCe();
       else if (k === 'pub' || k === 'au' || k === 'ser') state[k] = '';
       else if (k === 'one') state.one.add(v);
       else if (k === 'kg') { state.kg.delete(v); [...state.kdc2].filter((c) => c[0] === v).forEach((c) => state.kdc2.delete(c)); }
       else state[k]?.delete(v);
     }
     function clearConditions() {   // 도서관 선택은 따로 해제한다
-      SETS.forEach((f) => state[f].clear()); state.pub = ''; state.one = new Set(ONE_DEFAULT); state.au = ''; state.ser = ''; state.ce = 0;
+      SETS.forEach((f) => state[f].clear()); state.pub = ''; state.one = new Set(ONE_DEFAULT); state.au = ''; state.ser = ''; clearCe();
     }
     function filtersActive() { return conditions().length > 0 || !!state.lib; }
     function kdcOK(k2) {
@@ -232,9 +237,9 @@ const tabDesc: Record<string, string> = {
       document.querySelectorAll('.chip[data-f]').forEach((c) => c.classList.toggle('on', state[c.dataset.f].has(c.dataset.v)));
       document.querySelectorAll('.chip[data-one]').forEach((c) => c.classList.toggle('on', state.one.has(c.dataset.one)));
       document.querySelectorAll('.chip[data-ce]').forEach((c) => {
-        c.classList.toggle('on', Number(c.dataset.ce) === state.ce);
+        c.classList.toggle('on', Number(c.dataset.ce) === activeCe());
         // 인기·적합도순·연령 적합도순은 원래 적합도 30% 이상만 실어 "30%+" 는 아무것도 거르지 않는다
-        c.hidden = Number(c.dataset.ce) === 30 && (state.tab === 'fit' || state.tab === 'cent') && state.ce !== 30;
+        c.hidden = Number(c.dataset.ce) === 30 && (state.tab === 'fit' || state.tab === 'cent') && activeCe() !== 30;
       });
       document.querySelectorAll('.chip[data-kg]').forEach((c) => {
         const g = c.dataset.kg, open = state.kg.has(g) || [...state.kdc2].some((k) => k[0] === g);
@@ -265,7 +270,7 @@ const tabDesc: Record<string, string> = {
     function stateURL() {
       const p = new URLSearchParams();
       for (const f of ['kdc2', 'form', 'flag', 'topic', 'kg']) if (state[f].size) p.set(f, [...state[f]].join(','));
-      if (state.pub) p.set('pub', state.pub); if (state.ce) p.set('ce', String(state.ce)); if (state.tab !== 'popular') p.set('tab', state.tab);
+      if (state.pub) p.set('pub', state.pub); if (state.ce !== null) p.set('ce', String(state.ce)); if (state.tab !== 'popular') p.set('tab', state.tab);
       if (state.tab === 'popular' && state.y) p.set('y', String(state.y));
       if (state.tab === 'perlib' && state.g !== 'book') p.set('g', state.g);
       if (!oneIsDefault()) p.set('one', state.one.size ? [...state.one].sort().join(',') : 'none'); if (state.au) p.set('au', state.au); if (state.ser) p.set('ser', state.ser);
@@ -353,7 +358,8 @@ const tabDesc: Record<string, string> = {
       const byA = state.one.has('a') && !state.au && !state.ser, byS = state.one.has('s') && !state.ser;
       // 연령 적합도 하한: 탭마다 목록을 정한 뒤에 걸고(네 목록 공통), 칩 숫자는 하한마다 같은 과정을 거친 권수
       ceCounts = new Map(CE_STEPS.map((t) => [t, window.AgeShelfOnePer(rows.filter((b) => ceOK(b, t)), byA, byS).rows.length]));
-      if (state.ce) rows = rows.filter((b) => ceOK(b, state.ce));
+      const ce = activeCe();
+      if (ce) rows = rows.filter((b) => ceOK(b, ce));
       const one = window.AgeShelfOnePer(rows, byA, byS);
       more = one.more;
       return one.rows;
@@ -387,13 +393,11 @@ const tabDesc: Record<string, string> = {
     }
     async function render() {
       syncUI();
-      const teaserState = () => !filtersActive() && state.tab === 'popular' && !state.y && !readOn();   // 서버 카드(많이 빌린 책·전체 기간·조건 없음·읽은 책 없음)와 같은 목록
-      if (!index && teaserState()) {          // 색인 없이도 첫 화면은 서버 카드로
-        $('#teaser').hidden = false; $('#list').innerHTML = ''; $('#listInfo').textContent = ''; $('#readBar').hidden = true;
-        return;
-      }
-      $('#listInfo').textContent = '불러오는 중…';
-      if (!index) $('#teaser').hidden = true;     // 첫 화면 카드는 많이 빌린 책(전체 기간)·필터 없음 전용 — 다른 탭·필터 결과인 것처럼 남겨 두지 않는다
+      // 색인을 기다리는 동안 같은 조건일 때만 미리 만든 인기순 카드를 보여 준다.
+      const showTeaser = !index && state.tab === 'popular' && !state.y && !state.lib && !readOn()
+        && activeCe() === popularCe && conditions().every(([k]) => k === 'ce');
+      $('#teaser').hidden = !showTeaser;
+      $('#listInfo').textContent = showTeaser ? '' : '불러오는 중…';
       const want = `${state.tab}|${state.y}|${state.g}`;       // 불러오는 사이 탭·연도·묶음을 바꿨으면 나중 요청이 그린다
       try { await Promise.all([loadIndex(), loadLibSet(), loadYear(), loadPerlib()]); }
       catch (e) { $('#listInfo').textContent = '목록 데이터를 불러오지 못했습니다. 새로고침(Ctrl+F5) 해 주세요.'; console.error(e); return; }
@@ -464,7 +468,9 @@ const tabDesc: Record<string, string> = {
     }));
     $('#pubSelect')?.addEventListener('change', (e) => { state.pub = e.target.value; render(); });
     document.querySelectorAll('.chip[data-ce]').forEach((c) => c.addEventListener('click', () => {
-      const t = Number(c.dataset.ce); state.ce = state.ce === t ? 0 : t; render();   // 하나만 고른다(다시 누르면 해제)
+      const t = Number(c.dataset.ce);
+      if (activeCe() === t) clearCe(); else state.ce = t;
+      render();
     }));
     document.querySelectorAll('.chip[data-one]').forEach((c) => c.addEventListener('click', () => {
       const v = c.dataset.one; state.one.has(v) ? state.one.delete(v) : state.one.add(v); render();
@@ -523,8 +529,7 @@ const tabDesc: Record<string, string> = {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     window.addEventListener('pagehide', () => { try { history.replaceState({ ...(history.state || {}), y: scrollY, shown }, ''); } catch {} });
     if (history.state && typeof history.state.y === 'number') restore(history.state);
-    else if (filtersActive() || state.tab !== 'popular' || state.y) render();
-    else { render(); loadIndex().then(() => { if (!filtersActive() && state.tab === 'popular' && !state.y) render(); }).catch(() => {}); }
+    else render();
   </script>
 </Base>
 
