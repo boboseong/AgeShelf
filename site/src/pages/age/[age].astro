@@ -382,7 +382,7 @@ const tabDesc: Record<string, string> = {
         const ys = plData.years;
         return `${ys[0]}~${ys[ys.length - 1]}년 · 소장 ${plData.min[state.g] ?? perlib.min_libs}곳 이상${cnt} · ${how}`;
       }
-      if (year) return `${year}년 · ${yearMin}건 이상${cnt} · ${how}`;
+      if (year) return `${year}년 · ${yearMin}건 이상${cnt} · 막대는 연도별 전체 순위 · ${how}`;   // 나이 막대 자리에 다른 것이 나오므로 무엇인지 적는다
       return filtersActive() ? n : '';
     }
     async function render() {

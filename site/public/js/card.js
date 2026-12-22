@@ -18,26 +18,27 @@
       pic: r[9], k2: r[10], fm: idx.forms[r[11]] || '', flb: r[12], fit: r[13], pr: r[14], ce: r[15], ln: r[16], sk: r[17] ?? -1, prof: r[18], elig: r[19], tpb: r[20] || 0,
       ai: r[21] ?? -1, w: r[22] ?? -1, an: r[21] >= 0 ? (idx.authors?.[r[21]] ?? '') : '', sn: r[17] >= 0 ? (idx.series?.[r[17]] ?? '') : '' };
   };
+  const OUT = '순위 밖 (그 해 대출 30건 미만 또는 1,000위 밖)';
   // 연도별 대출순의 전년 대비 순위 변동. b.yrk 그 해 순위(0 이면 순위 없는 행), b.yp 전년 순위(0 이면 전년 순위 밖)
-  // 필터·토글로 목록 위치(#)가 그 해 순위와 달라지면 "전체 9위"를 함께 적어 변동이 어느 순위 기준인지 보이게 한다
-  // hy: 순위 이력이 있는 연도들. 전년이 그 안에 없으면(자료의 첫 해) 변동 없이 순위만 적는다
-  function yearChange(b, year, pos, hy) {
-    if (!b.yrk) return '';
-    const whole = b.yrk !== pos ? `<span>전체 ${b.yrk}위</span>` : '';
-    if (!hy.includes(year - 1)) return whole ? DOT + whole : '';
-    const head = DOT + (whole ? `${whole} ` : '');
-    if (!b.yp) return `${head}<span class="chg new" title="${year - 1}년에는 순위 밖 (그 해 대출 30건 미만 또는 1,000위 밖)">새로 진입</span>`;
+  // 변동은 목록 위치(#)가 아니라 그 해 전체 순위 기준이고, 두 해의 순위는 아래 막대(yearBars)에 있다. 여기에 또 적으면 줄이 넘쳐 카드가 길어진다
+  // hy: 순위 이력이 있는 연도들. 전년이 그 안에 없으면(자료의 첫 해) 적지 않는다
+  function yearChange(b, year, hy) {
+    if (!b.yrk || !hy.includes(year - 1)) return '';
+    if (!b.yp) return `${DOT}<span class="chg new" title="${year - 1}년에는 ${OUT}">새로 진입</span>`;
     const d = b.yp - b.yrk, tip = `${year - 1}년 ${b.yp}위 → ${year}년 ${b.yrk}위`;
-    return `${head}<span class="chg ${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}" title="${tip}">${d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '–'}</span>`;
+    return `${DOT}<span class="chg ${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}" title="${tip}">${d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '–'}</span>`;
   }
-  // 연도별 순위 줄: 이 책(다른 판 포함)의 해마다 순위. b.yh 는 hy 와 같은 순서의 순위 배열(0 = 그 해 순위 밖), 보고 있는 해는 강조
-  function yearHist(b, year, hy) {
-    if (!b.yrk || !b.yh) return '';
-    // 한 줄에 최대 5칸(연도가 더 많으면 다음 줄로). 네 자리 순위(1000위)는 좁은 카드에서 칸을 넘지 않게 작은 글씨(w4)
-    return `<div class="yhist" role="group" aria-label="연도별 순위" style="--yn:${Math.min(hy.length, 5)}">${hy.map((y, k) => {
-      const r = b.yh[k];
-      return `<span class="yh${y === year ? ' on' : ''}${r ? (r >= 1000 ? ' w4' : '') : ' out'}" title="${y}년 ${r ? `${r}위` : '순위 밖 (그 해 대출 30건 미만 또는 1,000위 밖)'}"><i>${y}</i>${r ? `${r}위` : '–'}</span>`;
-    }).join('')}</div>`;
+  // 연도 보기의 막대: 나이 막대와 같은 자리·같은 높이에 이 책(다른 판 포함)의 해마다 순위를 그린다 — 연도를 골라도 카드 크기가 그대로이게(PLAN 17).
+  // b.yh 는 hy 와 같은 순서의 순위 배열(0 = 그 해 순위 밖). 막대 위 숫자가 순위, 주황이 보고 있는 해. 1~1000위를 세제곱근으로 줄여 100위 밖에서도 높이 차이가 보인다
+  // 좁은 카드에서 세 자리 순위가 서로 붙지 않게 10개 연도까지만: 더 많으면 최근 10년, 보고 있는 해가 그보다 옛날이면 그 해부터 10년
+  const YR_MAX = 10;
+  function yearBars(b, year, hy, href) {
+    const from = Math.max(0, Math.min(hy.length - YR_MAX, hy.indexOf(year)));
+    const cols = hy.map((y, k) => ({ y, r: b.yh[k] || 0, on: y === year })).slice(from, from + YR_MAX);
+    const label = cols.map(({ y, r }) => `${y}년 ${r ? `${r}위` : '순위 밖'}`).join(', ');
+    return `<a class="prof yrs" href="${href}" tabindex="-1"><div class="bars" role="img" aria-label="연도별 순위: ${label}">${cols.map(({ y, r, on }) =>
+      `<i class="${on ? 'on' : ''}${r ? '' : ' out'}" style="height:${r ? Math.round(67 * (1 - Math.cbrt(r / 1000))) : 0}%" title="${y}년 ${r ? `${r}위` : OUT}">${r ? `<b${r >= 1000 ? ' class="w4"' : ''}>${r}</b>` : ''}</i>`).join('')
+    }</div><div class="axis" aria-hidden="true">${cols.map(({ y, on }) => `<span${on ? ' class="on"' : ''}>${String(y).slice(2)}${on ? '년' : ''}</span>`).join('')}</div></a>`;
   }
   // 도서관당 대출 줄: b.plr 100곳당 연 대출, b.plb 소장 건수, b.pll 창의 대출 합, b.ply 연수(창 안에서 이 책이 있던 해 수),
   // b.plk 대출순(같은 창), b.plo 순위, b.pln 판 수(2 이상이면 소장 건수 = 판마다 가진 도서관 수의 합 → "(판 n개 합)"), b.plx 희귀 도서(소장 하한 아래, PLAN 11-10).
@@ -91,7 +92,7 @@
     const tp = Array.isArray(b.tp) ? b.tp : topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
     const href = `${base}/b/?isbn=${esc(b.i)}`;
     const line = year   // 연도별 대출순: 그 해 대출 건수와 전년 대비 순위 변동 (어느 해인지는 위의 기간 칩과 목록 위 줄에 있어 줄마다 되풀이하지 않는다)
-      ? `#${rank}${DOT}<span title="${year}년 ${esc(ageLabel)} 대출 ${Number(b.yl).toLocaleString()}건"><b>${Number(b.yl).toLocaleString()}번</b> 빌림</span>${yearChange(b, year, rank, histYears)}${Number(b.yr) === year ? `${DOT}<span class="newbook" title="${year}년에 나온 책이라 그 해 대출이 일부만 잡혔습니다">신간</span>` : ''}`
+      ? `#${rank}${DOT}<span title="${year}년 ${esc(ageLabel)} 대출 ${Number(b.yl).toLocaleString()}건"><b>${Number(b.yl).toLocaleString()}번</b> 빌림</span>${yearChange(b, year, histYears)}${Number(b.yr) === year ? `${DOT}<span class="newbook" title="${year}년에 나온 책이라 그 해 대출이 일부만 잡혔습니다">신간</span>` : ''}`
       : sortBy === 'perlib' && b.plb   // 도서관당 대출: 소장 도서관 100곳당 연 대출
       ? perlibLine(b, rank, ageLabel, plYears, pct)
       : sortBy === 'cent'   // 연령 적합도순: 정렬 기준인 적합도를 굵게
@@ -102,8 +103,9 @@
     return `<div class="card${b.rd ? ' isread' : ''}" data-isbn="${esc(b.i)}">
       ${window.AgeShelfCover(b.cv, href)}${window.AgeShelfCvActs(b.i, b.t, b.au, b.cv, age, b.rd)}
       <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div><div class="rank">${line}</div></a>
-      ${year ? yearHist(b, year, histYears) : ''}${window.AgeShelfBadges(b.fm, b.pic, tp, topics, active)}
-      <a class="prof" href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a></div>${groupLinks(b, more)}</div>`;
+      ${window.AgeShelfBadges(b.fm, b.pic, tp, topics, active)}
+      ${year && b.yh ? yearBars(b, year, histYears, href)
+        : `<a class="prof" href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a>`}</div>${groupLinks(b, more)}</div>`;
   };
   // 카드 표지 칸: 카드 왼쪽 세로를 꽉 채우는 칸(.cv). 표지는 비율 그대로 칸을 꽉 채우고 넘치는 쪽(주로 좌우)을 자른다(CSS object-fit:cover).
   // 표지 없는 책은 같은 크기의 빈 칸. 서버 카드 BookCard.astro 와 같은 마크업
