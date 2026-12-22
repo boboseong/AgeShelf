@@ -253,7 +253,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     $('#acctIn').addEventListener('click', () => window.AgeShelfAuth?.signIn());
     $('#acctOut').addEventListener('click', async () => {
       await window.AgeShelfAuth?.signOut();
-      window.AgeShelfReadToast('로그아웃했어요. 읽은 책은 계정에 그대로 있어요');
+      window.AgeShelfReadToast('로그아웃했어요. 기록은 계정에 그대로 있어요');
     });
     // sync.ts 는 모듈이라 이 글보다 늦게 돈다
     const waitAuth = () => { if (window.AgeShelfAuth) { paintAcct(window.AgeShelfAuth.state); window.AgeShelfAuth.prepare(); } else setTimeout(waitAuth, 30); };
