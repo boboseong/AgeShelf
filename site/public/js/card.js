@@ -124,7 +124,9 @@
     const out = [];
     if (more && more.a > 0 && b.an) out.push(`<button type="button" class="grp-more" data-g="au" data-v="${esc(b.an)}" title="${esc(b.an)}의 책만 보기">같은 작가 책 +${more.a}권</button>`);
     if (more && more.s > 0 && b.sn) out.push(`<button type="button" class="grp-more" data-g="ser" data-v="${esc(b.sn)}" title="“${esc(b.sn)}” 시리즈만 보기">같은 시리즈 +${more.s}권</button>`);
-    return `<div class="grp">${out.length ? `<span class="grps">${out.join('')}</span>` : ''}${window.AgeShelfActs(b.i, b.t, undefined, true, b.seq ? 'https://data4library.kr/bookV?seq=' + b.seq : '')}</div>`;
+    const original = b.seq ? 'https://data4library.kr/bookV?seq=' + b.seq : '';
+    const detail = window.AgeShelfBiblio.naruLink?.(b.i, b.t, original) ?? original;
+    return `<div class="grp">${out.length ? `<span class="grps">${out.join('')}</span>` : ''}${window.AgeShelfActs(b.i, b.t, undefined, true, detail)}</div>`;
   }
   // 선택한 도서관 (localStorage). {code, name, region}
   const LIB_KEY = 'ageshelf.lib';

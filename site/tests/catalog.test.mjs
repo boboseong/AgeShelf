@@ -1,4 +1,5 @@
 // site/에서 npm run build 후 node --test tests/catalog.test.mjs
+import { naruLink } from '../src/lib/biblio.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readdir, readFile } from 'node:fs/promises';
@@ -8,6 +9,14 @@ const raw = new URL('../public/data/', import.meta.url);
 const built = new URL('../dist/data/', import.meta.url);
 const json = async (root, name) => JSON.parse(await readFile(new URL(name, root), 'utf8'));
 const files = async folder => (await readdir(new URL(folder + '/', raw))).filter(f => f.endsWith('.json'));
+
+test('정보나루의 ISBN 충돌 세 건은 책 제목까지 일치할 때만 연결을 교정한다', async () => {
+  for (const [isbn, seq] of [['9788949180533', 6408982], ['9788997366132', 6498474], ['9788993242300', 7268593]]) {
+    const book = (await json(raw, 'books/' + isbn.slice(-3) + '.json'))[isbn];
+    assert.equal(naruLink(isbn, book.title, book.detail), 'https://data4library.kr/bookV?seq=' + seq);
+    assert.equal(naruLink(isbn, '다른 제목', book.detail), book.detail);
+  }
+});
 
 test('ISBN 문자열, 비트 순서, 잘린 파일', () => {
   assert.deepEqual(expandIds(['0123', 100, '100(2)', 1, -5]), ['0123', '100', '100(2)', '101', '96']);

@@ -292,6 +292,7 @@ const topics: string[] = (meta as any).topics ?? [];
       fetch(`${base}/data/books/${shard}.json?v=${window.__dataVersion || ''}`).then((r) => r.json()).then(async (shard) => {
         const b = shard[isbn];
         if (!b) { root.innerHTML = '<p class="sub">이 책의 데이터가 없습니다.</p>'; return; }
+        b.detail = window.AgeShelfBiblio.naruLink(b.isbn13, b.title, b.detail);
         // 소장 코드만 실패해도 표지, 책 정보와 내 책 기능은 보여 준다.
         b.libs = await window.AgeShelfLib.codes(base, b.libs).catch(() => null);
         render(b);
