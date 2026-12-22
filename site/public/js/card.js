@@ -247,9 +247,11 @@
     try { const j = JSON.parse(localStorage.getItem(READ_KEY) || 'null'); readCache = j && j.books && typeof j.books === 'object' ? j.books : {}; } catch (e) { readCache = {}; }
     return readCache;
   }
-  function readSave() {
+  // changed: 이 기기에서 바뀐 책 ISBN 목록 → 이벤트 detail.changed 로 알려 로그인 동기화(src/lib/sync.ts, PLAN 13)가 계정에 올린다.
+  // 계정에서 받아 덮어쓸 때(mirror)는 changed 없이 알려 다시 올리지 않는다
+  function readSave(changed) {
     try { localStorage.setItem(READ_KEY, JSON.stringify({ v: 1, books: readCache })); } catch (e) {}
-    document.dispatchEvent(new CustomEvent('ageshelf:read'));
+    document.dispatchEvent(new CustomEvent('ageshelf:read', { detail: changed ? { changed } : {} }));
   }
   window.addEventListener('storage', (e) => { if (e.key === READ_KEY) { readCache = null; document.dispatchEvent(new CustomEvent('ageshelf:read')); } });
   const okStar = (r) => Number.isInteger(r) && r >= 1 && r <= 5;
@@ -264,25 +266,28 @@
       if (!isbn || !okStar(r)) return;
       const cur = readBooks()[isbn];
       readCache[isbn] = cur ? { ...cur, r } : { r, at: Date.now(), t: snap.t || '', by: snap.by || '', cv: snap.cv || '', ...(snap.age ? { age: snap.age } : {}) };
-      readSave();
+      readSave([isbn]);
     },
-    memo(isbn, text) { const cur = readBooks()[isbn]; if (!cur) return; const m = String(text || '').trim().slice(0, 200); if (m) cur.memo = m; else delete cur.memo; readSave(); },
-    remove(isbn) { if (readBooks()[isbn]) { delete readCache[isbn]; readSave(); } },
-    put(isbn, rec) { if (rec && okStar(rec.r)) { readBooks()[isbn] = rec; readSave(); } },   // 되돌리기: 지운 기록 그대로 다시
+    memo(isbn, text) { const cur = readBooks()[isbn]; if (!cur) return; const m = String(text || '').trim().slice(0, 200); if (m) cur.memo = m; else delete cur.memo; readSave([isbn]); },
+    remove(isbn) { if (readBooks()[isbn]) { delete readCache[isbn]; readSave([isbn]); } },
+    put(isbn, rec) { if (rec && okStar(rec.r)) { readBooks()[isbn] = rec; readSave([isbn]); } },   // 되돌리기: 지운 기록 그대로 다시
+    // 계정 기록으로 통째로 바꾸기(로그인 동기화 전용). 바뀐 게 없으면 다시 그리지 않는다
+    mirror(books) { const next = books && typeof books === 'object' ? books : {}; if (JSON.stringify(next) === JSON.stringify(readBooks())) return; readCache = next; readSave(); },
     exportText() { return JSON.stringify({ app: 'AgeShelf', kind: 'read', v: 1, exported: new Date().toISOString(), books: readBooks() }, null, 1); },
     // 파일에서 불러오기: 지금 기록에 합친다. 같은 책은 나중에 읽은(at 이 큰) 쪽을 남긴다. 반환: 새로 들어오거나 바뀐 권수 (-1 = 읽을 수 없는 파일)
     importText(text) {
       let j; try { j = JSON.parse(text); } catch (e) { return -1; }
       if (!j || typeof j.books !== 'object' || !j.books) return -1;
-      const cur = readBooks(); let n = 0;
+      const cur = readBooks(), got = [];
       for (const [isbn, x] of Object.entries(j.books)) {
         if (!/^[0-9Xx]{10,13}$/.test(isbn) || !x || !okStar(x.r)) continue;
         const rec = { r: x.r, at: Number(x.at) || Date.now(), t: String(x.t || '').slice(0, 300), by: String(x.by || '').slice(0, 200), cv: /^https?:\/\//.test(x.cv || '') ? String(x.cv).slice(0, 500) : '' };
         if (Number(x.age)) rec.age = Number(x.age);
         if (x.memo) rec.memo = String(x.memo).slice(0, 200);
-        if (!cur[isbn] || rec.at > cur[isbn].at) { cur[isbn] = rec; n++; }
+        if (!cur[isbn] || rec.at > cur[isbn].at) { cur[isbn] = rec; got.push(isbn); }
       }
-      if (n) readSave();
+      const n = got.length;
+      if (n) readSave(got);
       return n;
     },
   };
