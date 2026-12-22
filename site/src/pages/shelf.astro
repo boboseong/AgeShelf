@@ -311,7 +311,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
   .wt-other { position:relative; display:inline-flex; align-items:center; height:var(--acth); font-size:13px; color:var(--accent2); }
   .wt-other:hover { text-decoration:underline; text-underline-offset:2px; }
   .sh-list.wt-list > .card.isread > * { opacity:1; }   /* 다시 빌리려고 담은 읽은 책: 빌릴 책에서는 흐리게 하지 않는다 */
-  .sh-row .cbody { min-height:96px; }
+  .sh-list .sh-row .cbody { min-height:96px; }   /* 읽은 책 카드에는 막대가 없어 짧다 */
   .wt-how { margin:16px 0 24px; font-size:14px; color:#4d493f; }
   .wt-how .rd, .sh-how .rd { pointer-events:none; padding:0 9px; vertical-align:middle; }
   @media (hover:none) { .wt-go::after, .wt-other::after { content:''; position:absolute; inset:-5px 0; } }   /* 누르는 높이 44px */
@@ -327,10 +327,10 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
   .sh-stats .dist .axis { gap:3px; font-size:10px; line-height:1.3; margin-top:1px; }
   #shSorts { margin-top:16px; }
   /* ── 읽은 책 카드: 나이별 목록 카드와 같은 틀(왼쪽 표지가 세로를 채움), 안쪽은 별점·읽은 날 ── */
-  .sh-list .title { margin:0 0 2px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .sh-list .title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .sh-list .meta { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .sh-memo { font-size:13px; line-height:1.4; color:#4d493f; margin-top:4px; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-  .sh-rate { display:flex; margin:3px 0 0 -7px; }   /* 별 그림의 왼쪽 끝이 글 왼쪽과 맞게 */
+  .sh-rate { margin:3px 0 0 -7px; }   /* 별 그림의 왼쪽 끝이 글 왼쪽과 맞게 */
   .sh-rate .star { width:30px; height:36px; color:#cfc9bd; }
   .sh-rate .star svg { width:21px; height:21px; }
   .sh-rate .star.on { color:var(--accent); }
