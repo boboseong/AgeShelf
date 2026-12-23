@@ -1,10 +1,9 @@
 // 방문 통계 (PLAN 13-7) — Google 애널리틱스 4. firebase.config.ts 의 measurementId 가 있고 실제 사이트에서 열렸을 때만 켜진다
 // (개발 서버·미리보기는 세지 않는다). 광고용 기능은 모두 끈다. 책·검색 기록이나 계정 정보는 따로 보내지 않는다.
 import { FIREBASE_CONFIG } from '../firebase.config';
-import { SITE_BASE } from '../config';
+import { LIVE_HOST, SITE_BASE } from '../config';
 
 const ID = FIREBASE_CONFIG?.measurementId;
-const LIVE_HOST = 'boboseong.github.io';
 
 function start(id: string) {
   const w = window as any;

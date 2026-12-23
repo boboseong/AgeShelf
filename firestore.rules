@@ -10,5 +10,21 @@ service cloud.firestore {
         && (!('books' in request.resource.data) || request.resource.data.books is map)
         && (!('want' in request.resource.data) || request.resource.data.want is map);
     }
+
+    // 방문자 수 (PLAN 18): visits/total 과 visits/{한국 날짜, 2026-12-24} 에 숫자 n 하나씩.
+    // 누구나 읽고, 한 번에 1씩만 올릴 수 있다. 날짜 문서는 오늘 것만 된다. 줄이거나 지우거나 목록을 훑을 수는 없다.
+    function isToday(id) {
+      let d = id.split('-');
+      let now = request.time + duration.value(9, 'h');
+      return id.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && int(d[0]) == now.year() && int(d[1]) == now.month() && int(d[2]) == now.day();
+    }
+    match /visits/{id} {
+      allow get: if true;
+      allow create, update: if (id == 'total' || isToday(id))
+        && request.resource.data.keys().hasOnly(['n'])
+        && request.resource.data.n is int
+        && request.resource.data.n == (resource == null ? 0 : resource.data.n) + 1;
+    }
   }
 }
