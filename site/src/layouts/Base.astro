@@ -1,6 +1,8 @@
 ---
 import meta from '../data/meta.json';
 import { SITE_BASE, SITE_NAME } from '../config';
+import { FIREBASE_CONFIG } from '../firebase.config';
+import Feedback from '../components/Feedback.astro';
 import biblioSrc from '../lib/biblio.js?raw';
 import coversSrc from '../lib/covers.js?raw';
 import placeholders from '../data/cover-placeholders.json';
@@ -246,6 +248,21 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     .shelflink b { color:#2c5b4c; }
     .shelflink b:empty { display:none; }
     .shelflink svg { color:var(--accent2); }
+    /* 머리글 의견(PLAN 19): 넓은 화면은 '사이트 소개'와 같은 글자 링크, 휴대폰은 동그란 그림 단추. 운영자 기기에서는 같은 자리가 '받은 의견 N' */
+    .fbtop { position:relative; flex:none; display:inline-flex; align-items:center; gap:5px; height:32px; padding:0; border:0; background:none; color:var(--accent2); font-size:13px; white-space:nowrap; cursor:pointer; }
+    .fbtop svg { display:none; }
+    .fbtop.on { font-weight:600; }
+    .fbtop b { min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:#b9561a; color:#fff; font-size:11px; line-height:18px; text-align:center; }
+    .fbtop b:empty { display:none; }
+    @media (hover:none) { .fbtop::after { content:''; position:absolute; inset:-6px 0; } }
+    @media (max-width:560px) {
+      .btools:has(.fbtop) { gap:10px; }
+      .fbtop { justify-content:center; width:32px; border:1px solid var(--line); border-radius:50%; background:#fff; }
+      .fbtop.on { border-color:var(--accent2); }
+      .fbtop svg { display:block; }
+      .fbtop span { display:none; }
+      .fbtop b { position:absolute; top:-6px; right:-6px; }
+    }
     .readbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 12px; padding:8px 12px; background:#e6f1ec; border-radius:8px; font-size:13px; color:#2c5b4c; }
     .readbar .linkbtn { color:#2c5b4c; font-weight:600; white-space:nowrap; }
     .rdmark { color:#2c5b4c; font-weight:600; white-space:nowrap; }
@@ -267,7 +284,7 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
   <header><div class="wrap">
     <div class="brand">
       <span class="bname"><a href={`${base}/`}><h1>{SITE_NAME}</h1></a><small>한 살 단위로 보는 우리 아이 도서관 인기 책</small></span>
-      <span class="btools"><a href={`${base}/shelf`} class={'shelflink' + (current.includes('/shelf') ? ' on' : '')} title="읽었다고 표시한 책 모아 보기"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M9 19V5M14 19V8M19.5 19l-3-11M3 20h18"/></svg>내 책<b id="shelfCount"></b></a><a href={`${base}/about`} class={'aboutlink' + (current.includes('/about') ? ' on' : '')}>사이트 소개</a>
+      <span class="btools"><a href={`${base}/shelf`} class={'shelflink' + (current.includes('/shelf') ? ' on' : '')} title="읽었다고 표시한 책 모아 보기"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M9 19V5M14 19V8M19.5 19l-3-11M3 20h18"/></svg>내 책<b id="shelfCount"></b></a><a href={`${base}/about`} class={'aboutlink' + (current.includes('/about') ? ' on' : '')}>사이트 소개</a>{FIREBASE_CONFIG && <><button type="button" id="fbBtn" class="fbtop" aria-label="의견 보내기" data-feedback><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12z"/></svg><span>의견 보내기</span></button><a href={`${base}/inbox`} id="fbMail" class={'fbtop' + (current.includes('/inbox') ? ' on' : '')} aria-label="받은 의견" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12z"/></svg><span>받은 의견</span><b></b></a></>}
       <form action={`${base}/search`} method="get"><input name="q" type="search" class="hsearch" placeholder="책 제목·저자 검색" aria-label="책 제목·저자 검색" /></form></span>
     </div>
     <nav class="ages">
@@ -278,6 +295,6 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     {meta.sample && <div class="notice">⚠️ 현재 표시 중인 데이터는 <b>합성 샘플</b>입니다. 정보나루 API 키 활성화 후 실제 데이터로 교체됩니다.</div>}
     <slot />
   </main>
-  <footer><div class="wrap">출처: {meta.source} · 생성일 {meta.generated} · 연령은 대출자(도서관 회원) 기준이며 가족 카드 혼용 등의 한계가 있습니다. · <a href={`${base}/about`} style="text-decoration:underline">사이트 소개와 순위 계산 방식</a></div></footer>
+  <footer>{FIREBASE_CONFIG && <Feedback />}<div class="wrap">출처: {meta.source} · 생성일 {meta.generated} · 연령은 대출자(도서관 회원) 기준이며 가족 카드 혼용 등의 한계가 있습니다. · <a href={`${base}/about`} style="text-decoration:underline">사이트 소개와 순위 계산 방식</a></div></footer>
 </body>
 </html>

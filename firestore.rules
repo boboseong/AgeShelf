@@ -10,5 +10,38 @@ service cloud.firestore {
         && (!('books' in request.resource.data) || request.resource.data.books is map)
         && (!('want' in request.resource.data) || request.resource.data.want is map);
     }
+
+    // 의견 보내기 (PLAN 19): 누구나 보내기만 하고, 읽기·지우기는 운영자만.
+    // 운영자는 admins/{uid} 문서가 있는 계정이다. 이 문서는 콘솔에서만 만든다(여기서는 아무도 쓰지 못한다).
+    function isAdmin() {
+      return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    match /feedback/{id} {
+      allow read, write: if isAdmin();
+      // 한 번에 하나씩, 그날 받은 수(feedback_days)를 함께 하나 올려야만 받는다
+      allow create: if request.resource.data.keys().hasOnly(['text', 'page', 'title', 'dev', 'day', 'read', 'at'])
+        && request.resource.data.keys().hasAll(['text', 'page', 'title', 'dev', 'day', 'read', 'at'])
+        && request.resource.data.text is string && request.resource.data.text.size() >= 2 && request.resource.data.text.size() <= 1000
+        && request.resource.data.page is string && request.resource.data.page.size() <= 200
+        && request.resource.data.title is string && request.resource.data.title.size() <= 120
+        && request.resource.data.dev is string && request.resource.data.dev.size() <= 20
+        && request.resource.data.day is string && request.resource.data.day.matches('[0-9]{5}')
+        && request.resource.data.read == false
+        && request.resource.data.at == request.time
+        && getAfter(/databases/$(database)/documents/feedback_days/$(request.resource.data.day)).data.last == id;
+    }
+    // 하루 상한 100개. 날은 1970년부터 센 날수(UTC)이고, 시계가 조금 틀린 기기를 위해 앞뒤 하루까지 받는다
+    match /feedback_days/{day} {
+      function today() { return int(request.time.toMillis() / 86400000); }
+      function counted(before) {
+        return request.resource.data.keys().hasOnly(['n', 'last'])
+          && request.resource.data.n == before + 1 && request.resource.data.n <= 100
+          && request.resource.data.last is string
+          && !exists(/databases/$(database)/documents/feedback/$(request.resource.data.last))
+          && existsAfter(/databases/$(database)/documents/feedback/$(request.resource.data.last));
+      }
+      allow create: if day.matches('[0-9]{5}') && int(day) >= today() - 1 && int(day) <= today() + 1 && counted(0);
+      allow update: if int(day) >= today() - 1 && int(day) <= today() + 1 && counted(resource.data.n);
+    }
   }
 }
