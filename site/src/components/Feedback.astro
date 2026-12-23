@@ -1,0 +1,58 @@
+---
+// 의견 보내기 (PLAN 19): 모든 페이지 하단의 한 줄과 쓰는 창. 보내기는 src/lib/feedback.ts.
+// 다른 곳에서도 data-feedback 을 단 버튼이면 같은 창이 열린다.
+---
+<div class="wrap fb-row">
+  <span>불편한 점이나 바라는 점이 있나요?</span>
+  <button type="button" class="fb-open" data-feedback><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12z"/></svg>의견 보내기</button>
+</div>
+<dialog id="fbDialog" class="fb" aria-labelledby="fbTitle">
+  <form>
+    <div class="fb-head">
+      <h2 id="fbTitle">의견 보내기</h2>
+      <button type="button" class="fb-x" aria-label="닫기"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <textarea maxlength="1000" rows="5" aria-label="의견" placeholder="불편한 점, 있었으면 하는 기능, 잘못된 책 정보 등 무엇이든 편하게 적어 주세요"></textarea>
+    <label class="fb-trap" aria-hidden="true">비워 두세요 <input type="text" name="fb_ref" tabindex="-1" autocomplete="off" /></label>
+    <p class="fb-msg" role="status" hidden></p>
+    <div class="fb-foot">
+      <p>만든 사람만 읽어요. 보고 있던 페이지와 기기 종류가 함께 전달돼요.</p>
+      <button type="submit" class="fb-send" disabled>보내기</button>
+    </div>
+  </form>
+</dialog>
+<script>import '../lib/feedback';</script>
+
+<style>
+  .fb-row { display:flex; flex-direction:row; justify-content:flex-start; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:18px; font-size:14px; color:var(--fg); }
+  .fb-open { position:relative; display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 14px; border:1px solid var(--line); border-radius:999px; background:#fff; color:var(--fg); font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; }
+  .fb-open svg { color:var(--accent2); }
+  .fb-open:hover { border-color:var(--accent2); }
+  @media (hover:none) { .fb-open::after { content:''; position:absolute; inset:-5px 0; } }
+  .fb { width:min(480px, calc(100vw - 24px)); max-width:none; padding:0; border:0; border-radius:12px; background:#fff; color:var(--fg); box-shadow:0 16px 48px rgba(34,33,31,.24); }
+  .fb::backdrop { background:rgba(34,33,31,.45); }
+  .fb[open] { animation:fbin .16s ease; }
+  @keyframes fbin { from { opacity:0; transform:translateY(8px); } }
+  @media (prefers-reduced-motion:reduce) { .fb[open] { animation:none; } }
+  .fb form { padding:20px; }
+  .fb-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+  .fb-head h2 { margin:0; font-size:18px; }
+  .fb-x { display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; margin:-10px -12px -10px 0; padding:0; border:0; border-radius:8px; background:none; color:var(--muted); cursor:pointer; }
+  .fb-x:hover { color:var(--fg); }
+  .fb textarea { display:block; width:100%; height:150px; padding:12px 14px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); font-size:16px; line-height:1.55; resize:none; }   /* 16px: 아이폰이 입력할 때 화면을 확대하지 않는 크기 */
+  .fb textarea::placeholder { color:#8a857b; }
+  .fb textarea:focus { outline:2px solid var(--accent2); outline-offset:-1px; background:#fff; }
+  .fb-trap { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
+  .fb-msg { margin:8px 0 0; font-size:13px; color:#9a4a12; }
+  .fb-foot { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:14px; }
+  .fb-foot p { margin:0; font-size:12px; line-height:1.5; color:var(--muted); }
+  .fb-send { flex:none; min-width:96px; height:44px; padding:0 20px; border:0; border-radius:8px; background:var(--fg); color:#fff; font-size:14px; font-weight:600; white-space:nowrap; cursor:pointer; }
+  .fb-send:hover { background:#3a3833; }
+  .fb-send:disabled { background:#e9e5dc; color:#8a857b; cursor:default; }
+  @media (max-width:560px) {
+    .fb-row { justify-content:space-between; }
+    .fb { margin-top:12px; }   /* 화면 위쪽에 띄워 자판이 올라와도 [보내기]가 가려지지 않게 */
+    .fb form { padding:16px; }
+    .fb textarea { height:132px; }
+  }
+</style>

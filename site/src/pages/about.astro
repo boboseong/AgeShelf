@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Limits from '../components/Limits.astro';
 import meta from '../data/meta.json';
-import { SITE_BASE } from '../config';
+import { FEEDBACK_URL, SITE_BASE } from '../config';
 import { FIREBASE_CONFIG } from '../firebase.config';
 import { splitTitle, bandLabel } from '../lib/biblio.js';
 const base = SITE_BASE;
@@ -54,6 +54,7 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
     <a href="#features">할 수 있는 일</a>
     <a href="#terms">용어 풀이</a>
     <a href="#limits">데이터와 한계</a>
+    {FEEDBACK_URL && <a href="#feedback">의견 보내기</a>}
     {FIREBASE_CONFIG?.measurementId && <a href="#stats">방문 통계</a>}
   </nav>
 
@@ -170,6 +171,16 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
     <h3>데이터와 한계</h3>
     <Limits />
   </section>
+
+  {FEEDBACK_URL && (
+    <section id="feedback">
+      <h3>의견 보내기</h3>
+      <p>
+        불편한 점, 있었으면 하는 기능, 잘못된 책 정보를 <button type="button" class="linkbtn" data-feedback>여기에 적어 보내 주세요</button>. 로그인하지 않아도 되고, 보낸 글은 이 사이트를 만든 사람에게 메일로 갑니다.
+        적은 글과 함께 보고 있던 페이지 주소(검색 화면이면 검색어 포함)와 기기 종류가 전달됩니다. 이름이나 연락처는 받지 않습니다.
+      </p>
+    </section>
+  )}
 
   {FIREBASE_CONFIG?.measurementId && (
     <section id="stats">

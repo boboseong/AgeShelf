@@ -7,3 +7,8 @@ export const LIVE_HOST = 'boboseong.github.io';
 
 // 화면에 보이는 사이트 이름 (PLAN 15). 주소·저장 키(ageshelf.*)·코드 이름은 AgeShelf 그대로다.
 export const SITE_NAME = '아이의 서재';
+
+// 의견 보내기(PLAN 19)를 받는 Google Apps Script 웹 앱 주소(https://script.google.com/macros/s/…/exec). 코드는 저장소의 apps-script/.
+// 비워 두면 의견 보내기가 화면에서 통째로 숨는다. PUBLIC_FEEDBACK_URL 은 개발 서버에서 시험할 때만 쓴다.
+export const FEEDBACK_URL: string = (import.meta.env.DEV && import.meta.env.PUBLIC_FEEDBACK_URL)
+  || 'https://script.google.com/macros/s/AKfycbwzTTLAOIIWG7o4kwxfqixQ1N7QVDdvRjpxf44TAgDSHTnSgXKT5xxaC70CYI0g7wRM/exec';
