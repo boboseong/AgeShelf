@@ -157,6 +157,15 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     .aboutlink { font-size:13px; color:var(--accent2); white-space:nowrap; }
     .aboutlink.on { font-weight:600; }
     footer { border-top:1px solid var(--line); color:var(--muted); font-size:12px; padding:20px 0; }
+    footer .wrap { display:flex; align-items:center; justify-content:space-between; gap:14px 32px; }
+    .fsrc { margin:0; min-width:0; }
+    /* 방문자 수 (PLAN 18, lib/visits.ts): 숫자를 받은 뒤에만 보인다 */
+    .visits { flex:none; display:inline-flex; align-items:center; gap:12px; height:32px; margin:0; padding:0 14px; border:1px solid var(--line); border-radius:999px; background:#fff; white-space:nowrap; line-height:1; }
+    .visits span { display:inline-flex; align-items:baseline; gap:6px; font-size:10px; font-weight:600; letter-spacing:.06em; }
+    .visits span + span { padding-left:12px; border-left:1px solid var(--line); }
+    .visits b { font-size:13px; font-weight:700; letter-spacing:0; color:var(--fg); font-variant-numeric:tabular-nums; }
+    .visits .now b { color:#b4560f; }
+    @media (max-width:760px) { footer .wrap { flex-direction:column; align-items:flex-start; } }
     .notice { background:#fff7ea; border:1px solid #f3dcb8; border-radius:8px; padding:10px 14px; font-size:13px; margin-bottom:16px; }
     .badge.tag { background:#eef2f7; color:#3b4a5c; }
     .badge.tag.flag { background:#fdf0f0; color:#8a2b2b; }
@@ -255,6 +264,7 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
   <script src={`${base}/js/card.js?v=${dataVersion}`} is:inline></script>
   <script>import '../lib/sync';</script>
   <script>import '../lib/analytics';</script>
+  <script>import '../lib/visits';</script>
   <script is:inline>
     // 머리글 '내 책 N': 읽은 책 권수 (기록이 바뀔 때마다)
     (function () {
@@ -278,6 +288,7 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     {meta.sample && <div class="notice">⚠️ 현재 표시 중인 데이터는 <b>합성 샘플</b>입니다. 정보나루 API 키 활성화 후 실제 데이터로 교체됩니다.</div>}
     <slot />
   </main>
-  <footer><div class="wrap">출처: {meta.source} · 생성일 {meta.generated} · 연령은 대출자(도서관 회원) 기준이며 가족 카드 혼용 등의 한계가 있습니다. · <a href={`${base}/about`} style="text-decoration:underline">사이트 소개와 순위 계산 방식</a></div></footer>
+  <footer><div class="wrap"><p class="fsrc">출처: {meta.source} · 생성일 {meta.generated} · 연령은 대출자(도서관 회원) 기준이며 가족 카드 혼용 등의 한계가 있습니다. · <a href={`${base}/about`} style="text-decoration:underline">사이트 소개와 순위 계산 방식</a></p>
+    <p class="visits" id="visits" title="오늘 방문자와 전체 방문자" hidden><span class="now">TODAY <b></b></span><span>TOTAL <b></b></span></p></div></footer>
 </body>
 </html>
