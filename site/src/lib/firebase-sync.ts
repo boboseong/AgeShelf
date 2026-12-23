@@ -4,11 +4,9 @@
 // - 그 뒤로는 계정 문서를 실시간으로 받아 이 기기 기록을 그 사본으로 두고, 이 기기에서 바뀐 책만 그때그때 올린다(못 올린 건 dirty 에 남아 다음에).
 // - 로그아웃하면 남은 것을 올린 뒤 이 기기의 사본을 비운다(계정에는 그대로). 같은 기기에서 다른 계정 기록이 섞이지 않게.
 import { initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore, doc, getDoc, setDoc, onSnapshot, deleteField, serverTimestamp, type DocumentReference, type Unsubscribe } from 'firebase/firestore';
+import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
+import { getFirestore, doc, getDoc, setDoc, onSnapshot, deleteField, serverTimestamp, type DocumentReference, type Unsubscribe } from 'firebase/firestore';
 import { K, dirty, wdirty, setState } from './sync';
-
-const EMULATOR = import.meta.env.DEV && !!import.meta.env.PUBLIC_FIREBASE_EMULATOR;   // 개발 서버에서 시험할 때만
 
 type Rec = { r: number; at: number; [k: string]: unknown };
 const R = () => (window as any).AgeShelfRead as { all(): Record<string, Rec>; get(i: string): Rec | null; mirror(b: Record<string, Rec>): void };
@@ -32,7 +30,6 @@ export function start(cfg: object) {
   const auth = getAuth(app);
   auth.languageCode = 'ko';
   const db = getFirestore(app);
-  if (EMULATOR) { connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); connectFirestoreEmulator(db, '127.0.0.1', 8080); }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
 
