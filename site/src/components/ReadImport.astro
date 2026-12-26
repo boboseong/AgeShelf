@@ -1,0 +1,126 @@
+<input type="file" id="shFile" accept="application/json,.json" hidden />
+<dialog id="shPreview" aria-labelledby="shPreviewTitle">
+  <h2 id="shPreviewTitle">읽은 책 불러오기</h2>
+  <p id="shSummary"></p>
+  <div class="review">
+    <details id="shAdded">
+      <summary>추가할 책 보기</summary>
+      <ul></ul>
+    </details>
+    <div id="shCompare">
+      <p>체크한 책만 파일의 별점·메모·독서일로 바꿔요. 파일의 수정 시각이 더 최근인 책만 미리 체크했어요.</p>
+      <div id="shConflicts"></div>
+    </div>
+  </div>
+  <p class="note">파일에 없는 책은 그대로 둬요. <span id="shSyncNote"></span></p>
+  <p id="shImportError" role="alert" hidden></p>
+  <div class="actions">
+    <button type="button" id="shCancel" autofocus>취소</button>
+    <button type="button" id="shApply">적용</button>
+  </div>
+</dialog>
+<template id="shCompareRow">
+  <article>
+    <label><input type="checkbox" /><b></b></label>
+    <p><strong>현재</strong><span></span></p>
+    <p><strong>파일</strong><span></span></p>
+  </article>
+</template>
+
+<script is:inline>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const R = window.AgeShelfRead, dialog = $('shPreview'), input = $('shFile');
+    const conflicts = $('shConflicts'), added = $('shAdded').querySelector('ul');
+    let plan;
+    function describe(record) {
+      const read = new Date(record.at).toLocaleDateString('ko-KR');
+      const updated = record.updatedAt ? new Date(record.updatedAt).toLocaleString('ko-KR') : '시각 미상';
+      return `★ ${record.r} · ${record.memo || '메모 없음'}\n읽은 날 ${read} · 수정 ${updated}`;
+    }
+    function updateCount() {
+      const n = plan.added.length + conflicts.querySelectorAll('input:checked').length;
+      $('shApply').disabled = !n;
+      $('shApply').textContent = `${n.toLocaleString()}권 적용`;
+    }
+    function showPreview(text) {
+      plan = R.previewImport(text);
+      if (!plan) return window.AgeShelfReadToast('아이의 서재 기록 파일이 아니에요');
+      $('shSyncNote').textContent = window.AgeShelfAuth?.state.user ? '로그인한 계정에도 반영돼요.' : '계정에 복원하려면 먼저 로그인해 주세요.';
+      $('shSummary').textContent = `추가 ${plan.added.length}권 · 다른 기록 ${plan.conflicts.length}권 · 동일 ${plan.same}권`
+        + (plan.skipped ? ` · 잘못된 기록 ${plan.skipped}건 제외` : '');
+      $('shAdded').hidden = !plan.added.length;
+      $('shAdded').open = false;
+      for (const { isbn, file } of plan.added) {
+        const li = document.createElement('li');
+        li.textContent = `${file.t || isbn} · ★ ${file.r}`;
+        added.appendChild(li);
+      }
+      $('shCompare').hidden = !plan.conflicts.length;
+      for (const { isbn, current, file, newer } of plan.conflicts) {
+        const row = $('shCompareRow').content.cloneNode(true);
+        const box = row.querySelector('input');
+        box.value = isbn; box.checked = newer;
+        row.querySelector('b').textContent = current.t || file.t || isbn;
+        const [before, after] = row.querySelectorAll('span');
+        before.textContent = describe(current);
+        after.textContent = describe(file);
+        conflicts.appendChild(row);
+      }
+      $('shImportError').hidden = true;
+      updateCount();
+      dialog.showModal();
+      dialog.querySelector('.review').scrollTop = 0;
+    }
+    $('shImport').addEventListener('click', () => input.click());
+    input.addEventListener('change', async () => {
+      const file = input.files[0]; if (!file) return;
+      input.value = '';
+      $('shImport').disabled = true;
+      try { showPreview(await file.text()); }
+      catch { window.AgeShelfReadToast('기록을 읽지 못했어요. 파일과 브라우저 저장 권한을 확인해 주세요.'); }
+      finally { $('shImport').disabled = false; }
+    });
+    conflicts.addEventListener('change', updateCount);
+    $('shCancel').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      plan = null;
+      added.replaceChildren(); conflicts.replaceChildren();
+    });
+    $('shApply').addEventListener('click', () => {
+      const selected = new Set(Array.from(conflicts.querySelectorAll('input:checked'), box => box.value));
+      const n = R.applyImport(plan, selected);
+      if (n === -1) {
+        dialog.close();
+        window.AgeShelfReadToast('미리보는 동안 기록이 바뀌었어요. 파일을 다시 선택해 주세요.');
+      } else if (n === -2) {
+        $('shImportError').hidden = false;
+        $('shImportError').textContent = '저장하지 못했어요. 브라우저 저장 공간과 권한을 확인해 주세요.';
+      } else {
+        dialog.close();
+        window.AgeShelfReadToast(`${n.toLocaleString()}권을 불러왔어요`);
+      }
+    });
+  })();
+</script>
+
+<style>
+  dialog { width:min(520px, calc(100vw - 24px)); max-width:none; max-height:90dvh; padding:18px; border:0; border-radius:14px; background:white; color:var(--fg); font-size:14px; }
+  dialog[open] { display:flex; flex-direction:column; gap:12px; }
+  dialog::backdrop { background:rgba(34,33,31,.45); }
+  h2, p { margin:0; }
+  h2 { font-size:19px; }
+  .review { overflow:auto; overscroll-behavior:contain; }
+  summary { cursor:pointer; color:var(--accent2); padding:6px 0; }
+  article { margin-top:10px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; }
+  label { display:flex; align-items:center; gap:8px; cursor:pointer; min-height:32px; }
+  input[type=checkbox] { flex:none; width:18px; height:18px; margin:0; accent-color:var(--accent2); }
+  article p { display:flex; gap:10px; margin-top:8px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
+  strong { flex:none; color:var(--accent2); }
+  .note { color:var(--muted); font-size:13px; }
+  #shImportError { color:#9a4a12; }
+  .actions { display:flex; justify-content:flex-end; gap:8px; }
+  button { min-height:42px; padding:0 18px; border:1px solid var(--line); border-radius:9px; font:inherit; cursor:pointer; color:var(--fg); background:white; }
+  #shApply { background:var(--accent2); color:white; }
+  #shApply:disabled { background:var(--line); color:var(--muted); cursor:default; }
+</style>

@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import ReadImport from '../components/ReadImport.astro';
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
 // 내 책 (PLAN 12, 이름은 PLAN 15): 읽었다고 표시하고 별점을 준 책 모아 보기. 기록은 브라우저(localStorage, card.js AgeShelfRead)에만 있어
@@ -75,9 +76,9 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     <div>
       <button type="button" id="shExport">기록 파일로 받기</button>
       <button type="button" id="shImport">파일에서 불러오기</button>
-      <input type="file" id="shFile" accept="application/json,.json" hidden />
     </div>
   </div>
+  <ReadImport />
   </section>
 
   <script is:inline define:vars={{ base }}>
@@ -139,12 +140,6 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([R.exportText()], { type: 'application/json' })); a.download = `아이의서재-읽은책-${ymd}.json`;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    });
-    $('#shImport').addEventListener('click', () => $('#shFile').click());
-    $('#shFile').addEventListener('change', async (e) => {
-      const f = e.target.files[0]; if (!f) return;
-      const n = R.importText(await f.text()); e.target.value = '';
-      window.AgeShelfReadToast(n < 0 ? '아이의 서재 기록 파일이 아니에요' : n ? `${n.toLocaleString()}권을 불러왔어요` : '새로 불러올 책이 없어요 (이미 다 들어 있어요)');
     });
     document.addEventListener('ageshelf:read', render);
     render();
