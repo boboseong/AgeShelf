@@ -4,7 +4,7 @@ import { addDescriptions } from '../scripts/compact.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readdir, readFile } from 'node:fs/promises';
-import { expandIds, keywordSearch, norm, positions, unpack } from '../public/js/catalog.js';
+import { basicMatcher, expandIds, keywordSearch, norm, positions, unpack } from '../public/js/catalog.js';
 
 const raw = new URL('../public/data/', import.meta.url);
 const built = new URL('../dist/data/', import.meta.url);
@@ -129,6 +129,24 @@ test('제목·필터·카드, 키워드 원문과 모든 검색 위치를 대조
   }
   assert.equal(count, text.reduce((s, line) => s + line.length, 0));
   t.diagnostic(JSON.stringify({ rows: src.n, keywords: kw.length, positions: count }));
+});
+
+test('기본 검색은 제목·저자·출판사 단어를 순서와 무관하게 모두 찾는다', async () => {
+  const j = await json(raw, 'search/title.json');
+  const keys = j.t.map((title, i) => norm([title, j.a[i], j.pubs[j.p[i]]].join(' ')));
+  const find = query => {
+    const matches = basicMatcher(query);
+    return j.t.filter((_, i) => matches(keys[i]));
+  };
+  const titles = find('백희나 알사탕');
+  assert.ok(titles.includes('알사탕'));
+  assert.deepEqual(find('알사탕 백희나'), titles);
+  assert.deepEqual(find('  알사탕\t  백희나  '), titles);
+  assert.ok(find('책읽는곰 백희나 알사탕').includes('알사탕'));
+  assert.ok(!find('백희나 알사탕 미등록낱말').length);
+  assert.ok(basicMatcher('알 사탕 SPECIAL')(norm('알사탕 :special edition')));
+  assert.ok(basicMatcher('달님안녕')(norm('달님 안녕')));
+  assert.deepEqual(find('알사탕'), j.t.filter((_, i) => keys[i].includes('알사탕')));
 });
 
 test('한 글자, 중복 글자, 공백, 단어 경계 및 긴 문구가 기존 부분 문자열 검색과 일치한다', async () => {

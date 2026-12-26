@@ -16,6 +16,17 @@ export function unpack(bits, ids) {
 
 export const norm = s => (s || '').toLowerCase().replace(/\s+/g, '');
 
+// 제목·저자·출판사를 붙여 정규화한 키에서 모든 단어를 찾는다. 긴 단어부터 검사해 후보를 빨리 줄인다.
+export function basicMatcher(query) {
+  const words = query.trim().toLowerCase().split(/\s+/);
+  if (words.length === 1) return key => key.includes(words[0]);
+  words.sort((a, b) => b.length - a.length);
+  return key => {
+    for (const word of words) if (!key.includes(word)) return false;
+    return true;
+  };
+}
+
 // 글자별 출현 위치의 차를 7비트씩 읽는다. 검색어를 입력했을 때 필요한 조각만 푼다.
 export function positions(encoded) {
   const data = atob(encoded);
