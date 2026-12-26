@@ -32,7 +32,10 @@
     const $ = (id) => document.getElementById(id);
     const R = window.AgeShelfRead, dialog = $('shPreview'), input = $('shFile');
     const conflicts = $('shConflicts'), added = $('shAdded').querySelector('ul');
-    let plan;
+    let plan, applying = false;
+    const syncWarning = () => navigator.onLine
+      ? '계정의 최신 기록을 확인한 뒤에 불러올 수 있어요. 잠시 후 다시 시도해 주세요.'
+      : '계정 기록을 확인하려면 인터넷에 연결한 뒤 다시 시도해 주세요.';
     function describe(record) {
       const read = new Date(record.at).toLocaleDateString('ko-KR');
       const updated = record.updatedAt ? new Date(record.updatedAt).toLocaleString('ko-KR') : '시각 미상';
@@ -40,11 +43,12 @@
     }
     function updateCount() {
       const n = plan.added.length + conflicts.querySelectorAll('input:checked').length;
-      $('shApply').disabled = !n;
+      $('shApply').disabled = applying || !n;
       $('shApply').textContent = `${n.toLocaleString()}권 적용`;
     }
     function showPreview(text) {
       plan = R.previewImport(text);
+      if (plan === false) return window.AgeShelfReadToast(syncWarning());
       if (!plan) return window.AgeShelfReadToast('아이의 서재 기록 파일이 아니에요');
       $('shSyncNote').textContent = window.AgeShelfAuth?.state.user ? '로그인한 계정에도 반영돼요.' : '계정에 복원하려면 먼저 로그인해 주세요.';
       $('shSummary').textContent = `추가 ${plan.added.length}권 · 다른 기록 ${plan.conflicts.length}권 · 동일 ${plan.same}권`
@@ -72,7 +76,12 @@
       dialog.showModal();
       dialog.querySelector('.review').scrollTop = 0;
     }
-    $('shImport').addEventListener('click', () => input.click());
+    $('shImport').addEventListener('click', () => {
+      try {
+        if (!R.canImport()) return window.AgeShelfReadToast(syncWarning());
+        input.click();
+      } catch { window.AgeShelfReadToast('브라우저 저장 권한을 확인해 주세요.'); }
+    });
     input.addEventListener('change', async () => {
       const file = input.files[0]; if (!file) return;
       input.value = '';
@@ -83,19 +92,36 @@
     });
     conflicts.addEventListener('change', updateCount);
     $('shCancel').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', e => { if (applying) e.preventDefault(); });
     dialog.addEventListener('close', () => {
       plan = null;
       added.replaceChildren(); conflicts.replaceChildren();
     });
-    $('shApply').addEventListener('click', () => {
+    $('shApply').addEventListener('click', async () => {
+      if (applying || !plan) return;
       const selected = new Set(Array.from(conflicts.querySelectorAll('input:checked'), box => box.value));
-      const n = R.applyImport(plan, selected);
+      applying = conflicts.inert = $('shApply').disabled = $('shCancel').disabled = true;
+      $('shApply').textContent = '적용 중…';
+      let n;
+      try {
+        const result = R.applyImport(plan, selected);
+        n = typeof result === 'number' ? result : await result;
+      } catch { n = plan.uid ? -3 : -2; }
+      applying = conflicts.inert = $('shCancel').disabled = false;
+      updateCount();
       if (n === -1) {
+        const message = !navigator.onLine && plan.uid ? syncWarning()
+          : '미리보는 동안 계정이나 기록이 바뀌었어요. 파일을 다시 선택해 주세요.';
         dialog.close();
-        window.AgeShelfReadToast('미리보는 동안 기록이 바뀌었어요. 파일을 다시 선택해 주세요.');
+        window.AgeShelfReadToast(message);
       } else if (n === -2) {
         $('shImportError').hidden = false;
         $('shImportError').textContent = '저장하지 못했어요. 브라우저 저장 공간과 권한을 확인해 주세요.';
+      } else if (n === -3 || n === -4) {
+        dialog.close();
+        window.AgeShelfReadToast(n === -3
+          ? '계정 저장 결과를 확인하지 못했어요. 인터넷 연결과 계정 기록을 확인해 주세요.'
+          : '계정에 반영했지만 이 기기에는 적용되지 않았어요. 인터넷 연결과 브라우저 저장 공간을 확인해 주세요.');
       } else {
         dialog.close();
         window.AgeShelfReadToast(`${n.toLocaleString()}권을 불러왔어요`);

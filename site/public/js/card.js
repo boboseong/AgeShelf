@@ -360,13 +360,24 @@
   // 같은 밀리초의 연속 수정은 1ms씩 구분한다. 그 정도의 오차를 넘는 미래 시각은 믿지 않는다.
   const validTime = (n) => Number.isSafeInteger(n) && n > 0 && n <= Date.now() + 1000;
   const editTime = (cur) => Math.max(Date.now(), validTime(cur?.updatedAt) ? cur.updatedAt + 1 : 0);
+  // null은 이 기기 전용, false는 계정 확인 대기. 모듈이 아직 안 떠도 계정 표식을 무시하지 않는다.
+  function importTarget() {
+    const auth = window.AgeShelfAuth;
+    if (!auth?.state.user && auth?.state.phase !== 'checking' &&
+        !localStorage.getItem('ageshelf.uid') && !localStorage.getItem('ageshelf.sync.uid')) return null;
+    return auth?.saveBackup || false;
+  }
   // v1 파일에는 수정 시각이 없을 수 있다. 독서일이나 파일을 받은 때로 수정 순서를 추측하지 않는다.
   function previewImport(text) {
+    const saveBackup = importTarget();
+    if (saveBackup === false) return false;
     let j;
     try { j = JSON.parse(text); } catch { return null; }
     if (!j?.books || typeof j.books !== 'object' || Array.isArray(j.books) ||
         (j.app != null && j.app !== 'AgeShelf') || (j.kind != null && j.kind !== 'read') || (j.v != null && j.v !== 1)) return null;
     const books = storedReadBooks(), added = [], conflicts = [];
+    const before = JSON.stringify(books);
+    if (saveBackup && before !== JSON.stringify(readBooks())) return false;
     let same = 0, skipped = 0;
     for (const [isbn, x] of Object.entries(j.books)) {
       if (!/^[0-9Xx]{10,13}$/.test(isbn) || !x || !okStar(x.r) || !validTime(x.at) ||
@@ -382,17 +393,16 @@
       const newer = !!file.updatedAt && validTime(current.updatedAt) && current.updatedAt >= current.at && file.updatedAt > current.updatedAt;
       conflicts.push({ isbn, current, file, newer });
     }
-    return { added, conflicts, same, skipped, before: JSON.stringify(books), uid: localStorage.getItem('ageshelf.uid') };
+    return { added, conflicts, same, skipped, before, saveBackup, uid: localStorage.getItem('ageshelf.uid') };
   }
   function applyImport(plan, selected) {
     // 미리보기 중 다른 탭·계정에서 바뀐 기록까지 덮어쓰지 않는다.
-    let books;
+    const current = () => importTarget() === plan.saveBackup && localStorage.getItem('ageshelf.uid') === plan.uid &&
+      JSON.stringify(storedReadBooks()) === plan.before && JSON.stringify(readBooks()) === plan.before;
     try {
-      books = storedReadBooks();
-      if (localStorage.getItem('ageshelf.uid') !== plan.uid ||
-          JSON.stringify(books) !== plan.before || JSON.stringify(readBooks()) !== plan.before) return -1;
+      if (!plan || !current()) return -1;
     } catch { return -2; }
-    const next = { ...books }, changed = [];
+    const next = { ...readBooks() }, changed = [];
     for (const { isbn, file } of plan.added) { next[isbn] = file; changed.push(isbn); }
     for (const { isbn, current, file, newer } of plan.conflicts) {
       if (!selected.has(isbn)) continue;
@@ -400,7 +410,30 @@
       next[isbn] = { ...current, r: file.r, at: file.at, memo: file.memo || '', updatedAt: newer ? file.updatedAt : editTime(current) };
       changed.push(isbn);
     }
-    if (changed.length && !readSave(changed, next)) return -2;
+    if (!changed.length) return 0;
+    if (plan.saveBackup) {
+      const updates = Object.fromEntries(changed.map(k => [k, next[k]]));
+      return plan.saveBackup(updates, current).then(saved => {
+        if (!saved) return -1;
+        // 서버에 이미 썼으므로 changed 없이 사본만 갱신한다. 먼저 도착한 최신 사본은 보존한다.
+        try {
+          if (current()) {
+            if (!readSave(undefined, next)) return -4;
+          } else {
+            // 응답 전에 연결이 끊기거나 계정이 바뀌면 메모리와 저장소가 모두 옛 사본일 수도 있다.
+            const stored = storedReadBooks();
+            if (localStorage.getItem('ageshelf.uid') !== plan.uid || JSON.stringify(stored) !== JSON.stringify(readBooks())) return -4;
+            for (const k of changed) {
+              const actual = stored[k], expected = next[k];
+              if (!actual || actual.r !== expected.r || actual.at !== expected.at ||
+                  actual.updatedAt !== expected.updatedAt || (actual.memo || '') !== (expected.memo || '')) return -4;
+            }
+          }
+        } catch { return -4; }
+        return changed.length;
+      }, () => -3);
+    }
+    if (!readSave(changed, next)) return -2;
     return changed.length;
   }
   window.AgeShelfRead = {
@@ -430,8 +463,9 @@
     // 계정 기록으로 통째로 바꾸기(로그인 동기화 전용). 바뀐 게 없으면 다시 그리지 않는다
     mirror(books) { const next = books && typeof books === 'object' ? books : {}; if (JSON.stringify(next) === JSON.stringify(readBooks())) return; readCache = next; readSave(); },
     exportText() { return JSON.stringify({ app: 'AgeShelf', kind: 'read', v: 1, exported: new Date().toISOString(), books: readBooks() }, null, 1); },
-    previewImport,
-    applyImport,   // 바뀐 권수. -1이면 미리보기 갱신 필요, -2이면 저장 실패
+    canImport() { return importTarget() !== false; },
+    previewImport, // false면 계정 기록 확인 필요, null이면 잘못된 파일
+    applyImport,   // 계정은 비동기. -1 재확인, -2 기기 저장 실패, -3 계정 저장 결과 미확인, -4 계정에만 저장
   };
   // ── 빌릴 책 (PLAN 14): 도서관에서 빌리려고 담아 둔 책. 읽은 책과 따로 둔다. 별점을 주면(읽은 책이 되면) 빌릴 책에서 빠진다.
   // 저장 꼴 { v:1, books: { isbn: { at 담은 때(ms), t 제목 원문, by 저자 표기, cv 표지 주소, age 담을 때 보던 나이 } } }, 바뀌면 'ageshelf:want' 이벤트

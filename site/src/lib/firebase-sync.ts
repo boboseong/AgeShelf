@@ -5,8 +5,8 @@
 // - 로그아웃하면 남은 것을 올린 뒤 이 기기의 사본을 비운다(계정에는 그대로). 같은 기기에서 다른 계정 기록이 섞이지 않게.
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
-import { getFirestore, doc, getDoc, setDoc, onSnapshot, deleteField, serverTimestamp, type DocumentReference, type Unsubscribe } from 'firebase/firestore';
-import { K, dirty, wdirty, setState } from './sync';
+import { getFirestore, doc, setDoc, onSnapshot, runTransaction, snapshotEqual, deleteField, serverTimestamp, type DocumentReference, type Unsubscribe } from 'firebase/firestore';
+import { K, dirty, wdirty, setState, type SaveBackup } from './sync';
 
 type Rec = { r: number; at: number; [k: string]: unknown };
 const R = () => (window as any).AgeShelfRead as { all(): Record<string, Rec>; get(i: string): Rec | null; mirror(b: Record<string, Rec>): void };
@@ -35,9 +35,13 @@ export function start(cfg: object) {
 
   let user: User | null = null, ref: DocumentReference | null = null, unsub: Unsubscribe | null = null;
   let remote: Record<string, Rec> | null = null, remoteWant: Record<string, Want> = {}, flushing = false, again = false;
+  let saveBackup: SaveBackup | null = null, generation = 0, firstLogin = false;
 
   const who = (u: User) => ({ name: u.displayName || '', email: u.email || '', photo: u.photoURL || '' });
-  const idle = () => { if (!flushing && !Object.keys(dirty.all()).length && !Object.keys(wdirty.all()).length) setState({ phase: navigator.onLine ? 'synced' : 'offline', msg: '' }); };
+  const clean = () => !flushing && !Object.keys(dirty.all()).length && !Object.keys(wdirty.all()).length;
+  const idle = () => {
+    if (user && clean()) setState({ phase: !navigator.onLine ? 'offline' : saveBackup ? 'synced' : 'syncing', msg: '' });
+  };
 
   // 계정 기록 + 아직 못 올린 이 기기 변경 → 이 기기 사본
   function apply() {
@@ -51,7 +55,7 @@ export function start(cfg: object) {
   }
 
   async function flush() {
-    if (!user || !ref) return;
+    if (!user || !ref || firstLogin) return;
     if (flushing) { again = true; return; }
     flushing = true;
     try {
@@ -76,7 +80,54 @@ export function start(cfg: object) {
     idle();
   }
 
-  onAuthStateChanged(auth, async (u) => {
+  function watch() {
+    if (!user || !ref) return;
+    const session = ++generation, target = ref, uid = user.uid;
+    unsub?.();
+    saveBackup = null;
+    setState({ user: who(user), phase: navigator.onLine ? 'syncing' : 'offline', msg: '' });
+    // 내용이 같은 캐시 → 서버 전환도 받아야 한다. 이전 계정·연결의 늦은 응답은 버린다.
+    unsub = onSnapshot(target, { includeMetadataChanges: true }, (snap) => {
+      if (session !== generation) return;
+      saveBackup = null;
+      const confirmed = navigator.onLine && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
+      // 첫 로그인은 서버 기록을 받기 전까지 이 기기의 기록을 덮거나 올리지 않는다.
+      if (firstLogin && !confirmed) return;
+      const data = snap.data();
+      const rb = (data?.books || {}) as Record<string, Rec>, rw = (data?.want || {}) as Record<string, Want>;
+      const merge = firstLogin;
+      if (merge) {
+        const up = Object.entries(R().all()).filter(([k, x]) => !rb[k] || (x.at || 0) > (rb[k].at || 0)).map(([k]) => k);
+        dirty.add(up);
+        // 빌릴 책: 계정에 없는 것만 올리되, 담은 뒤에 다른 기기에서 이미 읽은 책은 올리지 않는다
+        wdirty.add(Object.entries(W().all()).filter(([k, x]) => !rw[k] && !((rb[k]?.at || 0) > (x.at || 0))).map(([k]) => k));
+        ls.set(K.synced, uid);
+        firstLogin = false;
+      }
+      remote = rb;
+      remoteWant = rw;
+      apply();
+      if (confirmed && JSON.stringify(remote) === JSON.stringify(R().all())) {
+        // 미리보기마다 이 함수를 기억한다. 서버가 다시 시도할 때도 같은 문서와 로컬 기록인지 확인한다.
+        saveBackup = (books, current) => runTransaction(db, async (tx) => {
+          const latest = await tx.get(target);
+          if (!current() || !snapshotEqual(snap, latest)) return false;
+          tx.set(target, { books, upd: serverTimestamp() }, { merge: true });
+          return true;
+        });
+      }
+      if (merge) flush(); else idle();
+    }, (e) => {
+      if (session !== generation) return;
+      saveBackup = null;
+      setState({ phase: 'error', msg: errMsg(e) });
+    });
+    flush();
+  }
+
+  onAuthStateChanged(auth, (u) => {
+    ++generation;
+    saveBackup = null;
     unsub?.(); unsub = null; remote = null; remoteWant = {}; user = u; ref = null;
     if (!u) {
       // 로그인이 풀린 기기: 표시만 지우고 이 기기 기록은 그대로 둔다(다음 로그인 때 다시 합친다)
@@ -86,33 +137,22 @@ export function start(cfg: object) {
     }
     ls.set(K.uid, u.uid);
     ref = doc(db, 'shelves', u.uid);
-    setState({ user: who(u), phase: 'syncing', msg: '' });
-    try {
-      if (ls.get(K.synced) !== u.uid) {
-        const d = (await getDoc(ref)).data();
-        const rb = (d?.books || {}) as Record<string, Rec>, rw = (d?.want || {}) as Record<string, Want>;
-        const up = Object.entries(R().all()).filter(([k, x]) => !rb[k] || (x.at || 0) > (rb[k].at || 0)).map(([k]) => k);
-        dirty.add(up);
-        // 빌릴 책: 계정에 없는 것만 올리되, 담은 뒤에 다른 기기에서 이미 읽은 책은 올리지 않는다
-        wdirty.add(Object.entries(W().all()).filter(([k, x]) => !rw[k] && !((rb[k]?.at || 0) > (x.at || 0))).map(([k]) => k));
-        ls.set(K.synced, u.uid);
-      }
-      unsub = onSnapshot(ref, (snap) => {
-        remote = (snap.data()?.books || {}) as Record<string, Rec>;
-        remoteWant = (snap.data()?.want || {}) as Record<string, Want>;
-        apply();
-        if (!snap.metadata.hasPendingWrites) idle();
-      }, (e) => setState({ phase: 'error', msg: errMsg(e) }));
-      flush();
-    } catch (e) {
-      setState({ phase: 'error', msg: errMsg(e) });
-    }
+    firstLogin = ls.get(K.synced) !== u.uid;
+    watch();
   });
-  addEventListener('online', () => { flush(); idle(); });
-  addEventListener('offline', () => { if (user) setState({ phase: 'offline' }); });
+  addEventListener('online', watch);
+  addEventListener('offline', () => {
+    saveBackup = null;
+    if (user) setState({ phase: 'offline' });
+  });
 
   return {
     flush,
+    get saveBackup() {
+      if (!saveBackup || !user || !navigator.onLine || !clean() || ls.get(K.uid) !== user.uid ||
+          ls.get(K.synced) !== user.uid || JSON.stringify(remote) !== JSON.stringify(R().all())) return null;
+      return saveBackup;
+    },
     signIn() {
       setState({ msg: '' });
       // 팝업이 기본. 팝업이 막히는 브라우저면 이 창에서 로그인 페이지로 넘어갔다 돌아온다(돌아오면 ageshelf.uid 표시로 다시 불러와 이어 감)
@@ -126,6 +166,8 @@ export function start(cfg: object) {
       });
     },
     async signOut() {
+      ++generation;
+      saveBackup = null;
       await flush();
       unsub?.(); unsub = null;
       await signOut(auth);   // onAuthStateChanged(null) 이 표시를 지운다
