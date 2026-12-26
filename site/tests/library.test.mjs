@@ -3,9 +3,17 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { holdingCoverage } from '../src/lib/holdings.js';
 
 const source = await readFile(new URL('../public/js/card.js', import.meta.url), 'utf8');
 const saved = { code: '111456', name: '우리 도서관', region: '11' };
+test('소장 범위는 사이트 전체 권수와 소장 기록이 있는 권수만 비교한다', () => {
+  const summary = holdingCoverage({ n_books_total: 12345, n_books_site: 88, holdings: { n_books: 6789 } });
+  assert.match(summary, /전체 12,345권 중 6,789권/);
+  assert.match(summary, /미수집.*미소장/);
+  assert.doesNotMatch(holdingCoverage({ n_books_total: 100 }), /권|undefined|NaN/);
+});
+
 function setup() {
   const storage = new Map([['ageshelf.lib', JSON.stringify(saved)]]);
   const window = new EventTarget();
