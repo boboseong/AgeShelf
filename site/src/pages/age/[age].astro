@@ -50,7 +50,8 @@ const tabDesc: Record<string, string> = {
 
   {holdRegions.length > 0 && <div id="libBar" class="libbar">
     <span id="libOn" hidden><span>우리 도서관: <b id="libName"></b></span><button type="button" class="linkbtn" id="libChange" aria-expanded="false" title="다른 도서관 고르기">바꾸기</button><button type="button" class="xbtn" id="libClear" aria-label="도서관 해제" title="도서관 해제"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button></span>
-    <span id="libNone"><button type="button" class="linkbtn" id="libOpen" aria-expanded="false" title="고른 도서관이 가진 책만 보입니다">도서관 고르기</button><button type="button" class="linkbtn" id="libNear" title="가장 가까운 도서관을 고릅니다">내 주변</button></span>
+    <label class="libonly" hidden><input id="libOnly" type="checkbox" autocomplete="off" />소장 책만 보기</label>
+    <span id="libNone"><button type="button" class="linkbtn" id="libOpen" aria-expanded="false" title="우리 도서관을 저장합니다">도서관 고르기</button><button type="button" class="linkbtn" id="libNear" title="가장 가까운 도서관을 고릅니다">내 주변</button></span>
     <span id="libPick" hidden>
       <select id="libRegion" class="fsel" aria-label="지역"><option value="">지역 선택</option>{holdRegions.map((r) => <option value={r}>{regionNames[r] ?? r}</option>)}</select>
       <select id="libSelect" class="fsel" aria-label="도서관" disabled><option value="">도서관 선택</option></select>
@@ -143,7 +144,7 @@ const tabDesc: Record<string, string> = {
     function clearCe() { state.ce = state.tab === 'popular' ? 0 : null; }
     const SETS = ['kg', 'kdc2', 'form', 'flag', 'topic'];
     let more = new Map();  // 대표 카드 isbn → { a, s } 숨긴 같은 작가·시리즈 책 수
-    let index = null, loading = null, libSet = null, libSetCode = null;
+    let index = null, loading = null;
     const yearData = new Map();   // 연도 → Promise<{ hy: 순위 이력 연도들, m: Map(isbn → [그 해 대출, 대출순 위치, 연도별 순위 배열|null]) }>
     let yearMap = null;           // 지금 고른 연도의 { hy, m } (전체 기간이면 null)
     let plData = null, plLoading = null;   // 도서관당 대출: { years, min: {book, set}, book·set: Map(isbn → [순위, 대출 합, 연수, 소장 수, 100곳당 연 대출, 대출순]) }
@@ -179,6 +180,7 @@ const tabDesc: Record<string, string> = {
     }
     readURL();
     state.lib = window.AgeShelfLib?.get() || null;
+    state.libOnly = window.AgeShelfLib.only();
 
     // 걸린 조건(도서관 제외) 목록: [키, 값, 이름]. 목록 위 해제 칩과 필터 개수에 쓴다
     function conditions() {
@@ -207,7 +209,7 @@ const tabDesc: Record<string, string> = {
     function clearConditions() {   // 도서관 선택은 따로 해제한다
       SETS.forEach((f) => state[f].clear()); state.pub = ''; state.one = new Set(ONE_DEFAULT); state.au = ''; state.ser = ''; clearCe();
     }
-    function filtersActive() { return conditions().length > 0 || !!state.lib; }
+    function filtersActive() { return conditions().length > 0 || state.libOnly; }
     function kdcOK(k2) {
       if (!state.kg.size && !state.kdc2.size) return true;
       if (state.kdc2.has(k2)) return true;
@@ -225,6 +227,8 @@ const tabDesc: Record<string, string> = {
       const on = $('#libOn'); if (!on) return;
       on.hidden = !state.lib; $('#libNone').hidden = !!state.lib;
       $('#libName').textContent = state.lib ? state.lib.name : '';
+      $('#libOnly').parentElement.hidden = !state.lib;
+      $('#libOnly').checked = state.libOnly;
     }
     // 휴대폰에서 한 줄로 넘기는 탭·기간 줄: 고른 것이 화면 밖이거나 끝에 걸려 잘리면 옆 칸이 조금 보이는 자리까지 넘긴다
     function reveal(row) {
@@ -310,16 +314,7 @@ const tabDesc: Record<string, string> = {
       }
       return plLoading;
     }
-    async function loadLibSet() {
-      if (!state.lib) { libSet = null; libSetCode = null; return null; }
-      if (libSetCode === state.lib.code) return libSet;
-      const code = state.lib.code;
-      const held = await window.AgeShelfLib.isbns(base, code);
-      if (state.lib?.code === code) { libSet = held; libSetCode = code; }
-      return held;
-    }
-    function compute() {
-      const ls = libSet;
+    function compute(ls) {
       let rows = index.cards.filter((b) =>
         (!ls || ls.has(b.i)) &&
         kdcOK(b.k2) && (!state.form.size || state.form.has(b.fm)) &&
@@ -384,7 +379,7 @@ const tabDesc: Record<string, string> = {
         const conds = conditions().length;
         return '조건에 맞는 책이 없습니다. '
           + (conds ? `위 조건을 눌러 하나씩 풀거나 <button class="linkbtn" type="button" data-rm="*">조건 모두 지우기</button>` : '')
-          + (state.lib ? `${conds ? ' · ' : ''}<button class="linkbtn" type="button" data-act="libclear">${esc(state.lib.name)} 선택 해제</button>` : '');
+          + (state.libOnly ? `${conds ? ' · ' : ''}${clearLibFilter}` : '');
       }
       const cnt = filtersActive() ? ` · ${n}` : '';
       if (state.tab === 'perlib' && plData) {
@@ -394,21 +389,33 @@ const tabDesc: Record<string, string> = {
       if (year) return `${year}년 · ${yearMin}건 이상${cnt} · 점은 연도별 전체 순위 · ${how}`;   // 나이 막대 자리에 다른 것이 나오므로 무엇인지 적는다
       return filtersActive() ? n : '';
     }
+    const clearLibFilter = '<button class="linkbtn" type="button" data-act="libclear">소장 필터 끄기</button>';
+    let renderId = 0;
     async function render() {
+      const id = ++renderId;
       syncUI();
       // 색인을 기다리는 동안 같은 조건일 때만 미리 만든 인기순 카드를 보여 준다.
-      const showTeaser = !index && state.tab === 'popular' && !state.y && !state.lib && !readOn()
+      const showTeaser = !index && state.tab === 'popular' && !state.y && !state.libOnly && !readOn()
         && activeCe() === popularCe && conditions().every(([k]) => k === 'ce');
       $('#teaser').hidden = !showTeaser;
       $('#listInfo').textContent = showTeaser ? '' : '불러오는 중…';
-      const view = () => `${state.tab}|${state.y}|${state.g}|${state.lib?.code || ''}`;
-      const want = view();  // 불러오는 사이 도서관·탭·연도·묶음이 바뀌면 나중 요청이 그린다
-      try { await Promise.all([loadIndex(), loadLibSet(), loadYear(), loadPerlib()]); }
-      catch (e) { if (want === view()) $('#listInfo').textContent = '목록 데이터를 불러오지 못했습니다. 새로고침(Ctrl+F5) 해 주세요.'; console.error(e); return; }
-      if (want !== view()) return;
+      // 링크만 필요하면 소장 목록을 기다리지 않는다. 필터를 켠 동안은 이전 결과를 소장 책으로 보이지 않게 한다.
+      const held = state.lib ? window.AgeShelfLib.holdings(base, state.lib.code).catch(() => null) : null;
+      if (state.libOnly) {
+        $('#list').hidden = $('#more').hidden = $('#readBar').hidden = true;
+      }
+      let libSet;
+      try { [libSet] = await Promise.all([state.libOnly ? held : null, loadIndex(), loadYear(), loadPerlib()]); }
+      catch (e) { if (id === renderId) $('#listInfo').textContent = '목록 데이터를 불러오지 못했습니다. 새로고침(Ctrl+F5) 해 주세요.'; console.error(e); return; }
+      if (id !== renderId) return;
+      if (state.libOnly && !libSet) {
+        $('#listInfo').innerHTML = `도서관 소장 목록을 불러오지 못했습니다. ${clearLibFilter}`;
+        return;
+      }
+      $('#list').hidden = $('#more').hidden = false;
       const year = state.tab === 'popular' ? state.y : 0;
       const rating = $('.card.rating')?.dataset.isbn;   // 첫 화면 카드에서 별점을 고르는 중에 목록이 도착해 카드가 바뀌면, 같은 책에서 이어 고르게 한다
-      current = compute(); shown = 0;
+      current = compute(libSet); shown = 0;
       document.querySelectorAll('.chip[data-ce] small').forEach((el) => { el.textContent = ceCounts ? ceCounts.get(Number(el.parentElement.dataset.ce)).toLocaleString() : ''; });
       $('#teaser').hidden = true; $('#list').innerHTML = '';
       $('#listInfo').innerHTML = infoLine(year);
@@ -436,9 +443,29 @@ const tabDesc: Record<string, string> = {
     }
     function selectLib(code, name, region) {
       state.lib = code ? { code, name, region } : null; window.AgeShelfLib.set(state.lib);
+      if (!code) state.libOnly = false;
       if (code) showPicker(false); else { const s = $('#libSelect'); if (s) s.value = ''; }
       render();
     }
+    function setLibOnly(on) {
+      state.libOnly = on;
+      window.AgeShelfLib.setOnly(on);
+      render();
+    }
+    $('#libOnly')?.addEventListener('change', (e) => setLibOnly(e.target.checked));
+    window.AgeShelfLib.watch(() => {
+      const lib = window.AgeShelfLib.get(), only = window.AgeShelfLib.only();
+      if (lib?.code === state.lib?.code && lib?.name === state.lib?.name && only === state.libOnly) { syncLibBar(); return; }
+      if (lib?.code !== state.lib?.code) {
+        showPicker(false);
+        if ($('#libRegion')) $('#libRegion').value = '';
+        if ($('#libSelect')) { $('#libSelect').value = ''; $('#libSelect').disabled = true; }
+        window.AgeShelfSyncActs();
+        if (lib) window.AgeShelfLib.directory(base).then(() => window.AgeShelfSyncActs()).catch(() => {});
+      }
+      state.lib = lib; state.libOnly = only;
+      render();
+    });
     $('#libOpen')?.addEventListener('click', () => showPicker($('#libPick').hidden));
     $('#libChange')?.addEventListener('click', () => showPicker($('#libPick').hidden));
     $('#libRegion')?.addEventListener('change', (e) => { fillLibs(e.target.value); });
@@ -482,7 +509,7 @@ const tabDesc: Record<string, string> = {
     // 대표 카드의 "같은 작가 책 +N권" → 그 작가(시리즈) 책만, 목록 위 해제 칩(✕)·"모두 지우기"·결과 0권 안내의 버튼
     document.addEventListener('click', (e) => {
       const g = e.target.closest('.grp-more, [data-rm], [data-act="libclear"]'); if (!g) return;
-      if (g.dataset.act === 'libclear') { selectLib(null); return; }
+      if (g.dataset.act === 'libclear') { setLibOnly(false); return; }
       if (g.dataset.rm === '*') clearConditions();
       else if (g.dataset.rm) removeCondition(g.dataset.rm, g.dataset.v);
       else {

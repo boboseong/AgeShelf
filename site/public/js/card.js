@@ -130,19 +130,52 @@
   }
   // 선택한 도서관 (localStorage). {code, name, region}
   const LIB_KEY = 'ageshelf.lib';
+  const LIB_ONLY_KEY = 'ageshelf.libOnly';  // 저장한 곳이 있어도 직접 켜기 전에는 전체에서 찾는다.
   const version = window.__dataVersion || '';
   const jsonData = async (base, file) => {
     const r = await fetch(`${base}/data/${file}.json?v=${version}`);
     if (!r.ok) throw new Error(file + ': ' + r.status);
     return r.json();
   };
-  let heldIds;
+  let heldIds, holdings;
   window.AgeShelfLib = {
-    get() { try { return JSON.parse(localStorage.getItem(LIB_KEY) || 'null'); } catch (e) { return null; } },
+    get() {
+      try {
+        const lib = JSON.parse(localStorage.getItem(LIB_KEY) || 'null');
+        return typeof lib?.code === 'string' && lib.code.trim() ? lib : null;
+      } catch { return null; }
+    },
     set(v) {
       try { v ? localStorage.setItem(LIB_KEY, JSON.stringify(v)) : localStorage.removeItem(LIB_KEY); } catch (e) {}
+      if (!v) this.setOnly(false);
       window.AgeShelfSyncActs?.();
       if (v) this.directory().then(() => window.AgeShelfSyncActs?.()).catch(() => {});
+    },
+    only() { try { return !!this.get() && localStorage.getItem(LIB_ONLY_KEY) === '1'; } catch { return false; } },
+    setOnly(on) {
+      try { on && this.get() ? localStorage.setItem(LIB_ONLY_KEY, '1') : localStorage.removeItem(LIB_ONLY_KEY); } catch {}
+    },
+    // 다른 탭에서 바뀌거나 페이지가 뒤로 가기 캐시에서 복원되면 저장값을 다시 읽는다.
+    watch(sync) {
+      window.addEventListener('storage', (e) => {
+        if (e.key === LIB_KEY || e.key === LIB_ONLY_KEY || e.key === null) sync();
+      });
+      window.addEventListener('pageshow', (e) => { if (e.persisted) sync(); });
+    },
+    // 목록 카드의 도서관 링크와 소장 필터가 같은 요청을 쓴다. 도서관을 바꾸면 이전 응답은 쓰지 않는다.
+    holdings(base, code) {
+      if (!holdings || holdings.code !== code) {
+        const entry = holdings = { code };
+        entry.ready = this.isbns(base, code).then(isbns => {
+          entry.isbns = isbns;
+          if (holdings === entry) window.AgeShelfSyncActs();
+          return isbns;
+        }).catch(error => {
+          if (holdings === entry) holdings = null;
+          throw error;
+        });
+      }
+      return holdings.ready;
     },
     catalog(base) { return import(`${base}/js/catalog.js?v=${version}`); },
     async isbns(base, code) {
@@ -224,38 +257,45 @@
   };
 
   // 도서관을 고르지 않았거나 선택한 곳의 소장 기록이 없으면 정보나루를 표시한다.
-  // 목록 화면은 도서관을 고르면 소장 도서만 보이므로 held를 넘기지 않는다.
+  // 상세는 책 데이터에서, 목록(첫 화면 포함)은 도서관 소장 목록에서 확인된 책만 링크한다.
   const LIB_OFF = '나이별 목록의 필터에서 도서관을 고르면 켜집니다';
-  function libBtnState(held) {
+  function libBtnState(held, isbn) {
     const lib = window.AgeShelfLib.get();
     if (!lib) return { on: false, tip: LIB_OFF };
-    if (held === false) return { on: false, tip: `${lib.name} 소장 정보 없음 (도서관정보나루 기준)` };
+    if (held === undefined && holdings?.code === lib.code) held = holdings.isbns?.has(isbn);
+    if (!held) return { on: false, tip: `${lib.name} 소장 정보 없음 (도서관정보나루 기준)` };
     const l = window.__libsDir?.libs.find((x) => x.code === lib.code);
     const direct = !l || window.AgeShelfLib.link(l, '', '').direct;
-    return { on: true, tip: direct ? `${lib.name}에서 이 책 검색` : `${lib.name} 검색 페이지를 열고 제목을 복사합니다` };
+    return { on: true, code: lib.code, tip: direct ? `${lib.name}에서 이 책 검색` : `${lib.name} 검색 페이지를 열고 제목을 복사합니다` };
   }
   function paintLibBtn(el, st) {
     const naru = el.parentElement.querySelector('[data-act="naru"]');
     if (naru) naru.hidden = st.on;
     el.hidden = !st.on && (!!naru || !window.AgeShelfLib.get());
+    el.dataset.libCode = st.code || '';
     el.setAttribute('aria-disabled', st.on ? 'false' : 'true'); el.title = st.tip; el.textContent = st.on ? '도서관 ↗' : '도서관';
   }
   // inline: 목록 카드 맨 아래 줄 오른쪽에 붙는 작은 링크 꼴(<span class="acts links">). 상세 페이지는 표지 아래 버튼 꼴(<div class="acts">)
   window.AgeShelfActs = function (isbn, title, held, inline, detail) {
-    const st = libBtnState(held);
+    const st = libBtnState(held, isbn);
     const tag = inline ? 'span' : 'div';
-    return `<${tag} class="acts${inline ? ' links' : ''}"><button type="button" class="act" data-act="lib" data-isbn="${esc(isbn)}" data-title="${esc(title)}"${held === false ? ' data-held="0"' : ''}${st.on || (!detail && window.AgeShelfLib.get()) ? '' : ' hidden'} aria-disabled="${st.on ? 'false' : 'true'}" title="${esc(st.tip)}">${st.on ? '도서관 ↗' : '도서관'}</button>`
+    return `<${tag} class="acts${inline ? ' links' : ''}"><button type="button" class="act" data-act="lib" data-lib-code="${esc(st.code)}" data-isbn="${esc(isbn)}" data-title="${esc(title)}"${held === undefined ? '' : ` data-held="${held ? 1 : 0}"`}${st.on || (!detail && window.AgeShelfLib.get()) ? '' : ' hidden'} aria-disabled="${st.on ? 'false' : 'true'}" title="${esc(st.tip)}">${st.on ? '도서관 ↗' : '도서관'}</button>`
       + (detail ? `<a class="act" data-act="naru" href="${esc(detail)}" target="_blank" rel="noopener" title="도서관 정보나루에서 책 정보 보기"${st.on ? ' hidden' : ''}>정보나루 ↗</a>` : '')
       + `<a class="act" href="https://www.aladin.co.kr/shop/wproduct.aspx?ISBN=${encodeURIComponent(isbn)}" target="_blank" rel="noopener" title="알라딘에서 책 정보 보기">알라딘 ↗</a></${tag}>`;
   };
   // 도서관 선택이 바뀌었거나 서버에서 그린 카드: 버튼 상태를 다시 칠한다
   window.AgeShelfSyncActs = function (root = document) {
-    root.querySelectorAll('.act[data-act="lib"]').forEach((el) => paintLibBtn(el, libBtnState(el.dataset.held === '0' ? false : undefined)));
+    root.querySelectorAll('.act[data-act="lib"]').forEach((el) => {
+      const held = el.dataset.held;
+      paintLibBtn(el, libBtnState(held === undefined ? undefined : held === '1', el.dataset.isbn));
+    });
   };
   document.addEventListener('click', (e) => {
     const el = e.target.closest?.('.act[data-act="lib"]'); if (!el) return;
     e.preventDefault();
-    if (el.getAttribute('aria-disabled') !== 'true') window.AgeShelfLib.search(el.dataset.isbn, el.dataset.title);
+    if (el.getAttribute('aria-disabled') !== 'true' && el.dataset.libCode === window.AgeShelfLib.get()?.code) {
+      window.AgeShelfLib.search(el.dataset.isbn, el.dataset.title);
+    }
   });
   document.addEventListener('DOMContentLoaded', () => {
     window.AgeShelfSyncActs();

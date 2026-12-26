@@ -18,7 +18,10 @@ const nBooks: number = searchMeta.n;
 <Base title="책 검색">
   <h2>책 검색</h2>
   <p class="sub">어린이책 {nBooks.toLocaleString()}권을 제목·저자·출판사와 책소개 키워드로 찾습니다.</p>
-  <div id="libBar" class="libbar" hidden><span><span><b id="libName"></b>에 있는 책만 찾습니다</span><button type="button" class="xbtn" id="libOff" aria-label="도서관 해제" title="도서관 해제"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button></span></div>
+  <div id="libBar" class="libbar" hidden>
+    <span><span>우리 도서관: <b id="libName"></b></span><button type="button" class="xbtn" id="libOff" aria-label="도서관 해제" title="도서관 해제"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button></span>
+    <label class="libonly"><input id="libOnly" type="checkbox" autocomplete="off" />소장 책만 보기</label>
+  </div>
   <div class="sbox">
     <input id="q" type="search" placeholder="예: 달님 안녕, 안녕달, 보림" aria-label="책 제목·저자·출판사" autocomplete="off" />
     <label><input id="picOnly" type="checkbox" />그림책만</label>
@@ -71,13 +74,27 @@ const nBooks: number = searchMeta.n;
     const cards = new Map();   // 카드 조각 번호 → Promise<{ cv, pf }>
     const t0 = performance.now(); window.__searchTiming = {};
     const state = { kdc1: new Set(), form: new Set(), flag: new Set(), topic: new Set() };
-    const lib = window.AgeShelfLib?.get() || null; let libSet = null;
-    if (lib) {
-      $('#libName').textContent = lib.name; $('#libBar').hidden = false;
-      document.getElementById('libOff').addEventListener('click', () => { window.AgeShelfLib.set(null); location.reload(); });
-      window.AgeShelfLib.isbns(base, lib.code).then((s) => { libSet = s; render(); })
-        .catch(() => { libFailed = true; render(); });
+    let libOnly = false, libCode, libSet = null, libRequest = 0;
+    function syncLib() {
+      const lib = window.AgeShelfLib.get(), only = window.AgeShelfLib.only();
+      $('#libBar').hidden = !lib;
+      $('#libName').textContent = lib?.name || '';
+      $('#libOnly').checked = only;
+      if (libCode === lib?.code && libOnly === only) return;
+      const id = ++libRequest;
+      libCode = lib?.code; libOnly = only;
+      libSet = null; libFailed = false;
+      render();
+      if (!libOnly) return;
+      window.AgeShelfLib.holdings(base, lib.code).then((s) => {
+        if (id === libRequest) { libSet = s; render(); }
+      }).catch(() => {
+        if (id === libRequest) { libFailed = true; render(); }
+      });
     }
+    $('#libOnly').addEventListener('change', (e) => { window.AgeShelfLib.setOnly(e.target.checked); syncLib(); });
+    $('#libOff').addEventListener('click', () => { window.AgeShelfLib.set(null); syncLib(); });
+    window.AgeShelfLib.watch(syncLib);
     // 표지·막대 조각: 그리는 카드의 조각만 받는다. 도착하면 자리표시를 채운다
     function cardChunk(k) {
       if (!cards.has(k)) {
@@ -170,15 +187,15 @@ const nBooks: number = searchMeta.n;
       $('#kwHead').hidden = !kwHits.length || shown < hits.length;
     }
     function passes(b) {
-      return (!$('#picOnly').checked || b.pic) && (!lib || (libSet && libSet.has(b.isbn)))
+      return (!$('#picOnly').checked || b.pic) && (!libOnly || libSet?.has(b.isbn))
         && (!state.kdc1.size || state.kdc1.has((b.k2 || '')[0])) && (!state.form.size || state.form.has(b.fm))
         && (!state.flag.size || [...state.flag].every((f) => ((b.flb || 0) >> Number(f)) & 1))
         && (!state.topic.size || [...state.topic].every((f) => ((b.tpb || 0) >> Number(f)) & 1));
     }
     function countLine(q) {
       const n = hits.length, k = kwHits.length;
-      if (libFailed) { $('#count').textContent = '도서관 소장 목록을 불러오지 못했습니다. 새로고침해 주세요.'; return; }
-      const wait = lib && !libSet ? '불러오는 중…' : q && !kwRows ? (kwFailed ? '내용 검색을 불러오지 못했습니다.' : '내용에서 더 찾는 중…') : '';
+      if (libFailed) { $('#count').textContent = '도서관 소장 목록을 불러오지 못했습니다. ‘소장 책만 보기’를 끄면 전체에서 찾을 수 있습니다.'; return; }
+      const wait = libOnly && !libSet ? '불러오는 중…' : q && !kwRows ? (kwFailed ? '내용 검색을 불러오지 못했습니다.' : '내용에서 더 찾는 중…') : '';
       $('#count').textContent = [n ? `${n.toLocaleString()}권` : '', wait || (n && k ? `내용에서 ${k.toLocaleString()}권 더` : '')].filter(Boolean).join(' · ') || (k ? '' : '맞는 책이 없습니다.');
     }
     // 내용으로만 맞은 책: 제목·저자·출판사에는 없고 책소개 키워드에 검색어가 있는 책 (대출 많은 순)
@@ -277,6 +294,7 @@ const nBooks: number = searchMeta.n;
         console.error(e);
       } finally { loading = false; }
     }
+    syncLib();
     render();
   </script>
 </Base>
