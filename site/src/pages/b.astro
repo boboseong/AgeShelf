@@ -38,6 +38,9 @@ const topics: string[] = (meta as any).topics ?? [];
     .bd-sum p b { color:var(--accent2); }
     .bd-sum p b.fit { color:var(--accent); }
     .bd-sum .badges { margin-top:8px; }
+    .bd-sum #myLibStatus { margin-top:10px; font-size:14px; overflow-wrap:anywhere; }
+    #myLibStatus small { display:block; font-size:13px; color:var(--muted); }
+    .bd-cover [data-act="lib"]:not([data-held]) { display:none; }
     .bd-head:has(.bd-intro) { grid-template-rows:auto 1fr auto; grid-template-areas:"cover info" "cover sum" "cover intro"; }
     .bd-intro { grid-area:intro; min-width:0; margin-top:4px; border-top:1px solid var(--line); padding-top:12px; }
     .bd-intro-title { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; }
@@ -143,8 +146,6 @@ const topics: string[] = (meta as any).topics ?? [];
       (b.flags || []).filter((t) => flagTags.includes(t)).slice(0, 2).forEach((t) => out.push(`<a class="badge tag flag" href="${base}/age/${tagAge}?flag=${flagTags.indexOf(t)}">${esc(t)}</a>`));
       return out.slice(0, 5).join('');
     }
-    // 선택한 도서관이 이 책을 가졌나 (없으면 표지 아래 정보나루 표시). 도서관을 안 골랐으면 undefined
-    function heldBy(b) { const lib = window.AgeShelfLib.get(); return lib ? b.libs?.includes(lib.code) : undefined; }
 
     function renderIntro(b) {
       const host = document.getElementById('intro');
@@ -207,7 +208,7 @@ const topics: string[] = (meta as any).topics ?? [];
       const cover = window.AgeShelfCovers.image(b.isbn13, b.title, b.authors, b.cover, { large: bigCover });
       root.innerHTML = `
       <section class="bd-card bd-head">
-        <div class="bd-cover">${cover}<small class="jacket-note">대체 표지</small>${window.AgeShelfActs(b.isbn13, b.title, heldBy(b), false, b.detail)}</div>
+        <div class="bd-cover">${cover}<small class="jacket-note">대체 표지</small>${window.AgeShelfActs(b.isbn13, b.title, undefined, false, b.detail)}</div>
         <div class="bd-info">
           <h2>${esc(main)}</h2>${sub ? `<div class="st">${esc(sub)}</div>` : ''}
           <div class="by">${by}</div>
@@ -215,7 +216,7 @@ const topics: string[] = (meta as any).topics ?? [];
         <div class="bd-sum">
           ${summary ? `<p>${summary}</p>` : ''}
           <div class="badges">${tagChips(b)}</div>
-          ${heldBy(b) === false ? `<p class="bd-note">${esc(window.AgeShelfLib.get().name)} 소장 정보가 없어요.</p>` : ''}
+          <p id="myLibStatus" role="status" hidden></p>
         </div>
         ${b.description ? `<section class="bd-intro" id="intro" aria-labelledby="introTitle">
             <div class="bd-intro-title"><h3 id="introTitle">책 소개</h3>
@@ -245,7 +246,7 @@ const topics: string[] = (meta as any).topics ?? [];
       <p class="bd-foot">ISBN ${esc(b.isbn13)}${b.detail && !b.description ? ` · <a href="${esc(b.detail)}" target="_blank" rel="noopener">정보나루 도서 상세 ↗</a>` : ''} · <a href="${base}/about#terms">계산 방식 →</a></p>`;
       renderIntro(b);
       paintRead(b);
-      renderHoldings(b.libs, b).catch(() => {
+      loadHoldings(b).catch(() => {
         document.getElementById('holdList').textContent = '소장 정보를 불러오지 못했습니다. 새로고침해 주세요.';
       });
     }
@@ -294,7 +295,43 @@ const topics: string[] = (meta as any).topics ?? [];
     root.addEventListener('change', (e) => { if (e.target.id === 'readMemo' && readBook) window.AgeShelfRead.memo(readBook.isbn13, e.target.value); });
     document.addEventListener('ageshelf:read', () => { if (document.activeElement?.id !== 'readMemo') paintRead(); });
     document.addEventListener('ageshelf:want', () => { if (document.activeElement?.id !== 'readMemo') paintRead(); });
-    async function renderHoldings(codes, b) {
+    // 소장 코드만 늦거나 실패해도 책 정보와 내 책 기능은 먼저 보여 준다.
+    async function loadHoldings(b) {
+      const L = window.AgeShelfLib;
+      const status = document.getElementById('myLibStatus');
+      const cover = root.querySelector('.bd-cover');
+      const button = cover.querySelector('[data-act="lib"]');
+      let codes;  // undefined는 확인 중, null은 조회 실패, 빈 배열은 소장 정보 없음
+      let dir;
+      function sync() {
+        const lib = L.get();
+        const name = esc(lib?.name || '선택한 도서관');
+        const held = lib && codes?.includes(lib.code);
+        status.hidden = !lib;
+        const message = !lib ? ''
+          : codes === undefined ? `${name}의 소장 정보를 확인하고 있습니다.`
+          : codes === null ? `${name}의 소장 정보를 확인하지 못했습니다.`
+          : held ? `<b>${name}에 이 책의 소장 정보가 있습니다.</b><small>현재 대출 가능 여부는 도서관에서 확인해 주세요.</small>`
+          : `${name}에 이 책의 소장 정보가 없습니다.`;
+        if (status.innerHTML !== message) status.innerHTML = message;
+        // 소장 기록이 있어도 해당 도서관의 검색 주소가 확인될 때까지 정보나루 링크를 유지한다.
+        const match = held && dir?.libs.find(l => l.code === lib.code);
+        if (match && L.link(match, b.isbn13, b.title).href) button.dataset.held = '1';
+        else if (held === false) button.dataset.held = '0';
+        else delete button.dataset.held;
+        window.AgeShelfSyncActs(cover);
+      }
+      L.watch(sync);
+      sync();
+      codes = await L.codes(base, b.libs).catch(() => null);
+      sync();
+      if (codes?.length) {
+        dir = await L.directory(base);
+        sync();
+      }
+      renderHoldings(codes, b, dir);
+    }
+    function renderHoldings(codes, b, dir) {
       const listEl = document.getElementById('holdList');
       if (!codes) throw new Error('도서관 코드 목록 오류');
       if (!codes.length || !window.AgeShelfLib) {
@@ -302,14 +339,14 @@ const topics: string[] = (meta as any).topics ?? [];
         listEl.innerHTML = '<p class="bd-note" style="margin:0">이 책은 소장 도서관 정보가 없습니다(수집하지 않았거나 가진 곳이 없음).</p>';
         return;
       }
-      const dir = await window.AgeShelfLib.directory(base); const set = new Set(codes);
+      const set = new Set(codes);
       // 기본 순서: 시도 코드순(서울·부산·대구…), 그 안은 이름순
       let libs = dir.libs.filter((l) => set.has(l.code)).sort((a, b) => String(a.region).localeCompare(String(b.region)) || a.name.localeCompare(b.name, 'ko'));
       const query = document.getElementById('holdQuery'); query.hidden = false;
       const count = document.getElementById('holdCount'); count.setAttribute('role', 'status');
       document.getElementById('holdNote').hidden = false;
       const near = document.getElementById('holdNear'); near.hidden = false;
-      const mine = window.AgeShelfLib.get();
+      let mine = window.AgeShelfLib.get();
       const draw = (sorted, withDist) => {
         const term = query.value.trim();
         const matches = window.AgeShelfLib.filterLibraries(sorted, term, regionNames);
@@ -327,6 +364,12 @@ const topics: string[] = (meta as any).topics ?? [];
         listEl.querySelectorAll('a[data-post]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.AgeShelfLib.submitPost(a.dataset.post, b.isbn13, b.title); }));
       };
       draw(libs, false);
+      window.AgeShelfLib.watch(() => {
+        const current = window.AgeShelfLib.get();
+        if (mine?.code === current?.code) return;
+        mine = current;
+        draw(libs, near.classList.contains('on'));
+      });
       query.addEventListener('input', () => draw(libs, near.classList.contains('on')));
       query.addEventListener('keydown', e => {
         if (!e.isComposing && e.key === 'ArrowDown' && query.value.trim()) {
@@ -349,12 +392,10 @@ const topics: string[] = (meta as any).topics ?? [];
       root.innerHTML = '<p class="sub">ISBN 이 없습니다. <a href="' + base + '/search">검색으로 돌아가기</a></p>';
     } else {
       const tail = isbn.slice(-3); const shard = /^\d{3}$/.test(tail) ? tail : 'xxx';
-      fetch(`${base}/data/books/${shard}.json?v=${window.__dataVersion || ''}`).then((r) => r.json()).then(async (shard) => {
+      fetch(`${base}/data/books/${shard}.json?v=${window.__dataVersion || ''}`).then((r) => r.json()).then((shard) => {
         const b = shard[isbn];
         if (!b) { root.innerHTML = '<p class="sub">이 책의 데이터가 없습니다.</p>'; return; }
         b.detail = window.AgeShelfBiblio.naruLink(b.isbn13, b.title, b.detail);
-        // 소장 코드만 실패해도 표지, 책 정보와 내 책 기능은 보여 준다.
-        b.libs = await window.AgeShelfLib.codes(base, b.libs).catch(() => null);
         render(b);
       }).catch(() => { root.innerHTML = '<p class="sub">데이터를 불러오지 못했습니다.</p>'; });
     }
