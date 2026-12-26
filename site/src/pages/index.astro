@@ -75,7 +75,7 @@ const shelves = ageData.map((d: any) => {
   .shelf { display:grid; grid-template-columns:168px minmax(0,1fr); gap:16px; align-items:start; padding:16px 0; border-top:1px solid var(--line); }
   .shelf:last-child { border-bottom:1px solid var(--line); }
   .shead { display:flex; flex-direction:column; gap:2px; padding-top:4px; }
-  .shead b { font-size:22px; color:var(--accent); letter-spacing:-0.01em; }
+  .shead b { font-size:22px; color:var(--accent-ink); letter-spacing:-0.01em; }
   .shead .n { font-size:13px; color:var(--muted); }
   .shead .go { font-size:13px; color:var(--accent2); font-weight:600; margin-top:6px; }
   .shead:hover .go { text-decoration:underline; }
@@ -83,7 +83,7 @@ const shelves = ageData.map((d: any) => {
   .sb { display:flex; flex-direction:column; gap:6px; min-width:0; }
   .sb :global(img.cover) { width:100%; height:auto; aspect-ratio:8/11; object-fit:cover; border-radius:4px; background:#eee8dc; box-shadow:0 1px 3px rgba(34,33,31,.18); display:block; }
   .sb span { font-size:13px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
-  .sb:hover span { color:var(--accent); }
+  .sb:hover span { color:var(--accent-ink); }
   @media (max-width:560px) {
     .hero h2 { font-size:22px; }
     .shelf { grid-template-columns:1fr; gap:10px; padding:14px 0; }
