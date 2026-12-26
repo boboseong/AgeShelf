@@ -118,7 +118,7 @@ const tabDesc: Record<string, string> = {
   </div>}
   <div id="grpBar" class="fchips" hidden></div>
   <LibraryStatus />
-  <p class="sub" id="listInfo" role="status"></p>
+  <p class="sub" id="listInfo" role="status" tabindex="-1"></p>
   <p id="oneBar" hidden>
     <span id="oneSummary"></span>
     <button class="linkbtn" id="expandAll" type="button" aria-describedby="oneSummary">모두 펼치기</button>
@@ -182,10 +182,10 @@ const tabDesc: Record<string, string> = {
     function clearCe() { state.ce = state.tab === 'popular' ? 0 : null; }
     const SETS = ['kg', 'kdc2', 'form', 'flag', 'topic'];
     let more = new Map();  // 대표 카드 isbn → { a, s } 숨긴 같은 작가·시리즈 책 수
-    let index = null, loading = null;
-    const yearData = new Map();   // 연도 → Promise<{ hy: 순위 이력 연도들, m: Map(isbn → [그 해 대출, 대출순 위치, 연도별 순위 배열|null]) }>
+    const listFiles = new Map();   // 파일별로 진행 중이거나 성공한 요청만 공유한다. 실패한 파일은 null로 표시한다.
+    let index = null;
     let yearMap = null;           // 지금 고른 연도의 { hy, m } (전체 기간이면 null)
-    let plData = null, plLoading = null;   // 도서관당 대출: { years, min: {book, set}, book·set: Map(isbn → [순위, 대출 합, 연수, 소장 수, 100곳당 연 대출, 대출순]) }
+    let plData = null;   // 도서관당 대출: { years, min: {book, set}, book·set: Map(isbn → [순위, 대출 합, 연수, 소장 수, 100곳당 연 대출, 대출순]) }
     let current = [];      // 현재 조건의 전체 결과 (시리즈 캡 적용, 순서대로)
     let shown = 0;
     // 읽은 책(PLAN 12): 기본은 목록에서 숨긴다. showRead 를 켜면 흐리게 함께 보인다(주소에는 남기지 않는다)
@@ -329,37 +329,63 @@ const tabDesc: Record<string, string> = {
       if (!oneIsDefault()) p.set('one', state.one.size ? [...state.one].sort().join(',') : 'none'); if (state.au) p.set('au', state.au); if (state.ser) p.set('ser', state.ser);
       return location.pathname + (p.toString() ? '?' + p : '');
     }
-    async function loadIndex() {
-      if (index) return index;
-      loading ??= fetch(`${base}/data/index/${age}.json?v=${window.__dataVersion || ''}`).then((r) => r.json()).then((j) => {
-        j.cards = j.rows.map((r, i) => window.AgeShelfRow(r, j, j.naru?.[i])); index = j; return j;
+    function listFile(file, decode) {
+      const saved = listFiles.get(file);
+      if (saved) return saved;
+      // 응답이 깨졌을 때는 브라우저의 HTTP 캐시도 다시 읽지 않는다.
+      const request = fetch(`${base}/data/${file}.json?v=${window.__dataVersion || ''}`, { cache: saved === null ? 'reload' : 'default' })
+        .then(r => { if (!r.ok) throw new Error(`${file}: ${r.status}`); return r.json(); })
+        .then(j => {
+          if (j.age != null && j.age !== age) throw new Error('목록 연령 불일치');
+          return decode(j);
+        })
+        .catch(error => {
+          if (listFiles.get(file) === request) listFiles.set(file, null);
+          throw error;
+        });
+      listFiles.set(file, request);
+      return request;
+    }
+    function loadIndex() {
+      return listFile(`index/${age}`, j => {
+        if (!Array.isArray(j.rows) || (!j.rows.length && nIndex) || (j.n != null && j.rows.length !== j.n)) throw new Error('연령 색인 오류');
+        j.cards = j.rows.map((r, i) => {
+          if (!Array.isArray(r) || typeof r[0] !== 'string' || typeof r[1] !== 'string' || !Number.isFinite(r[15]) || !Number.isFinite(r[16])) throw new Error('연령 색인 행 오류');
+          return window.AgeShelfRow(r, j, j.naru?.[i]);
+        });
+        index = j;
+        return j;
       });
-      return loading;
+    }
+    // 캐시에 넣기 전에 순위 그래프·카드가 사용하는 연도와 행을 확인한다.
+    function checkYears(values) {
+      if (!Array.isArray(values) || !values.length || !values.every(Number.isInteger)) throw new Error('연도 목록 오류');
+    }
+    function checkRanks(rows, size) {
+      if (!Array.isArray(rows) || !rows.every(r => Array.isArray(r) && r.length >= size && typeof r[0] === 'string'
+        && r.every((v, k) => !k || Number.isFinite(v)))) throw new Error('순위 행 오류');
     }
     // 연도별 대출순: 그 해 파일(행 [isbn, 대출, hy 연도별 순위…], 대출순. 순위 없는 행은 [isbn, 대출])을 받아 Map 으로. 카드 정보는 색인에서 가져온다
-    async function loadYear() {
+    function loadYear() {
       const y = state.tab === 'popular' ? state.y : 0;
       if (!y) return null;
-      if (!yearData.has(y)) {
-        const p = fetch(`${base}/data/year/${y}/${age}.json?v=${window.__dataVersion || ''}`)
-          .then((r) => { if (!r.ok) throw new Error(`year ${y}: ${r.status}`); return r.json(); })
-          .then((j) => ({ hy: j.hy || [], m: new Map(j.rows.map((r, k) => [r[0], [r[1], k, r.length > 2 ? r.slice(2) : null]])) }));
-        p.catch(() => yearData.delete(y));       // 실패한 요청은 다음에 다시 시도
-        yearData.set(y, p);
-      }
-      return yearData.get(y);
+      return listFile(`year/${y}/${age}`, j => {
+        if (j.year != null && j.year !== y) throw new Error('목록 연도 불일치');
+        checkYears(j.hy);
+        checkRanks(j.rows, 2);
+        return { hy: j.hy, m: new Map(j.rows.map((r, k) => [r[0], [r[1], k, r.length > 2 ? r.slice(2) : null]])) };
+      });
     }
     // 도서관당 대출: 나이 파일 하나(낱권·전집 두 목록, 순위순 행 [isbn, 대출 합, 연수, 소장 건수, 100곳당 연 대출, 대출순, 판 수]). 카드 정보는 색인에서
-    async function loadPerlib() {
+    function loadPerlib() {
       if (state.tab !== 'perlib') return null;
-      if (!plLoading) {
-        const toMap = (rows) => new Map((rows || []).map((r, k) => [r[0], [k + 1, r[1], r[2], r[3], r[4], r[5], r[6] || 1, r[7] || 0]]));
-        plLoading = fetch(`${base}/data/perlib/${age}.json?v=${window.__dataVersion || ''}`)
-          .then((r) => { if (!r.ok) throw new Error(`perlib: ${r.status}`); return r.json(); })
-          .then((j) => ({ years: j.years || [], min: j.min_libs || {}, book: toMap(j.book), set: toMap(j.set) }));
-        plLoading.catch(() => { plLoading = null; });       // 실패한 요청은 다음에 다시 시도
-      }
-      return plLoading;
+      return listFile(`perlib/${age}`, j => {
+        checkYears(j.years);
+        checkRanks(j.book, 6);
+        checkRanks(j.set, 6);
+        const toMap = (rows) => new Map(rows.map((r, k) => [r[0], [k + 1, r[1], r[2], r[3], r[4], r[5], r[6] || 1, r[7] || 0]]));
+        return { years: j.years, min: j.min_libs || {}, book: toMap(j.book), set: toMap(j.set) };
+      });
     }
     function compute(ls) {
       let rows = index.cards.filter((b) =>
@@ -442,7 +468,7 @@ const tabDesc: Record<string, string> = {
     }
     const clearLibFilter = '<button class="linkbtn" type="button" data-act="libclear">소장 필터 끄기</button>';
     let renderId = 0;
-    async function render() {
+    async function render(retry = false) {
       const id = ++renderId;
       const list = $('#list'), info = $('#listInfo');
       const year = state.tab === 'popular' ? state.y : 0;
@@ -458,7 +484,7 @@ const tabDesc: Record<string, string> = {
         && activeCe() === popularCe && conditions().every(([k]) => k === 'ce');
       $('#teaser').hidden = !showTeaser;
       paintOneBar(showTeaser);
-      info.textContent = showTeaser || state.libOnly ? '' : message;
+      info.textContent = (showTeaser && !retry) || state.libOnly ? '' : message;
       // 소장 조회가 먼저 끝나면 남은 색인·연도 조회 안내를 이어서 보여 준다. 링크만 필요하면 기다리지 않는다.
       const held = window.AgeShelfLoadHoldings(state.lib?.code, state.libOnly);
       if (state.libOnly) held.then(set => {
@@ -469,7 +495,14 @@ const tabDesc: Record<string, string> = {
         [libSet, yearResult, perlibResult] = await Promise.all([state.libOnly ? held : null, loadYear(), loadPerlib(), loadIndex()]);
       } catch (e) {
         if (id !== renderId) return;
-        info.textContent = '목록 데이터를 불러오지 못했습니다. 새로고침(Ctrl+F5) 해 주세요.';
+        info.innerHTML = '목록 데이터를 불러오지 못했습니다. <button type="button" class="linkbtn" id="listRetry" aria-label="목록 다시 시도">다시 시도</button>';
+        const button = $('#listRetry');
+        button.addEventListener('click', () => {
+          if (id !== renderId) return;
+          info.focus({ preventScroll: true });
+          render(true);
+        }, { once: true });
+        if (retry && document.activeElement === info) button.focus({ preventScroll: true });
         console.error(e);
         return;
       } finally {
@@ -542,7 +575,7 @@ const tabDesc: Record<string, string> = {
       render();
     }
     $('#libOnly')?.addEventListener('change', (e) => setLibOnly(e.target.checked));
-    $('#libRetry').addEventListener('click', render);
+    $('#libRetry').addEventListener('click', () => render(true));
     window.AgeShelfLib.watch(() => {
       const lib = window.AgeShelfLib.get(), only = window.AgeShelfLib.only();
       if (lib?.code === state.lib?.code && lib?.name === state.lib?.name && only === state.libOnly) { syncLibBar(); return; }
@@ -696,6 +729,7 @@ const tabDesc: Record<string, string> = {
   #fitDialog button { min-height:44px; padding:0 18px; font:inherit; border-radius:8px; border:1px solid var(--line); color:var(--fg); background:var(--card); cursor:pointer; }
   .tabdesc { margin:-4px 0 12px; font-size:13px; color:var(--muted); }
   #yearBar, #plBar, #grpBar, #listInfo { margin-bottom:12px; }
+  #listRetry { margin-left:6px; min-height:32px; white-space:nowrap; }
   #oneBar { display:flex; flex-wrap:wrap; gap:0 12px; align-items:center; margin:0 0 12px; font-size:13px; color:var(--muted); }
   #expandAll { min-height:32px; font-weight:600; color:#2c5b4c; }
   .libbar > #libPick { flex:1 0 100%; }

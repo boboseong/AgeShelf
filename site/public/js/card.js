@@ -131,12 +131,13 @@
   const LIB_KEY = 'ageshelf.lib';
   const LIB_ONLY_KEY = 'ageshelf.libOnly';  // 저장한 곳이 있어도 직접 켜기 전에는 전체에서 찾는다.
   const version = window.__dataVersion || '';
+  const retryData = new Set();
   const jsonData = async (base, file) => {
-    const r = await fetch(`${base}/data/${file}.json?v=${version}`);
+    const r = await fetch(`${base}/data/${file}.json?v=${version}`, { cache: retryData.delete(file) ? 'reload' : 'default' });
     if (!r.ok) throw new Error(file + ': ' + r.status);
     return r.json();
   };
-  let heldIds, holdings;
+  let heldIds, holdings, catalogAttempt = 0;
   window.AgeShelfLib = {
     get() {
       try {
@@ -170,21 +171,38 @@
           if (holdings === entry) window.AgeShelfSyncActs();
           return isbns;
         }).catch(error => {
-          if (holdings === entry) holdings = null;
+          if (holdings === entry) { holdings = null; retryData.add('libs/' + encodeURIComponent(code)); }
           throw error;
         });
       }
       return holdings.ready;
     },
-    catalog(base) { return import(`${base}/js/catalog.js?v=${version}`); },
+    async catalog(base) {
+      // 브라우저는 실패한 모듈도 같은 주소로 다시 요청하지 않는다.
+      const attempt = catalogAttempt;
+      try {
+        const module = await import(`${base}/js/catalog.js?v=${version}${attempt ? '&retry=' + attempt : ''}`);
+        if (!module.expandIds || !module.unpack) throw new Error('소장 색인 모듈 오류');
+        return module;
+      } catch (error) {
+        if (catalogAttempt === attempt) catalogAttempt++;
+        throw error;
+      }
+    },
     async isbns(base, code) {
       const j = await jsonData(base, 'libs/' + encodeURIComponent(code));
       if (Array.isArray(j.isbns)) return new Set(j.isbns);  // 개발 서버의 원본
       const { expandIds, unpack } = await this.catalog(base);
-      heldIds ??= jsonData(base, 'holding-ids').then(expandIds).catch(e => { heldIds = null; throw e; });
-      const ids = unpack(j.bits, await heldIds);
-      if (ids.length !== j.n) throw new Error('소장 권수 불일치');
-      return new Set(ids);
+      const shared = heldIds ??= jsonData(base, 'holding-ids').then(expandIds);
+      try {
+        const ids = unpack(j.bits, await shared);
+        if (ids.length !== j.n) throw new Error('소장 권수 불일치');
+        return new Set(ids);
+      } catch (error) {
+        // JSON을 읽었어도 실제 소장 파일과 맞지 않으면 공용 색인까지 다시 받는다.
+        if (heldIds === shared) { heldIds = null; retryData.add('holding-ids'); }
+        throw error;
+      }
     },
     async codes(base, value) {
       if (Array.isArray(value)) return value;

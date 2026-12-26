@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { holdingCoverage } from '../src/lib/holdings.js';
+import { expandIds, unpack } from '../public/js/catalog.js';
 
 const source = await readFile(new URL('../public/js/card.js', import.meta.url), 'utf8');
 const saved = { code: '111456', name: '우리 도서관', region: '11' };
@@ -14,13 +15,13 @@ test('소장 범위는 사이트 전체 권수와 소장 기록이 있는 권수
   assert.doesNotMatch(holdingCoverage({ n_books_total: 100 }), /권|undefined|NaN/);
 });
 
-function setup() {
+function setup(fetch) {
   const storage = new Map([['ageshelf.lib', JSON.stringify(saved)]]);
   const window = new EventTarget();
   const document = new EventTarget();
   document.querySelectorAll = () => [];
   const localStorage = { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) };
-  runInNewContext(source, { window, document, localStorage });
+  runInNewContext(source, { window, document, localStorage, fetch });
   const lib = window.AgeShelfLib;
   lib.directory = async () => ({ libs: [] });
   return { lib, storage, window };
@@ -74,6 +75,22 @@ test('소장 조회 실패는 캐시하지 않고 재시도에 성공한 0권 �
   assert.equal(attempts, 2);
   assert.equal(lib.only(), true);
   assert.equal(lib.get().code, saved.code);
+});
+
+test('공용 ISBN 색인이 손상되면 재시도에서 다시 받고 성공한 뒤에는 공유한다', async () => {
+  const attempts = [];
+  const { lib } = setup(async (url, options) => {
+    if (url.includes('holding-ids')) {
+      attempts.push(options.cache);
+      return { ok: true, json: async () => attempts.length === 1 ? [] : ['123'] };
+    }
+    return { ok: true, json: async () => ({ bits: 'AQ==', n: 1 }) };
+  });
+  lib.catalog = async () => ({ expandIds, unpack });
+  await assert.rejects(lib.holdings('', saved.code), /색인 길이/);
+  assert.deepEqual([...await lib.holdings('', saved.code)], ['123']);
+  assert.deepEqual([...await lib.holdings('', '111108')], ['123']);
+  assert.deepEqual(attempts, ['default', 'reload']);
 });
 
 test('도서관 이름·주소·시도 약칭의 모든 검색어를 찾고 소장 목록과 거리순을 유지한다', () => {
