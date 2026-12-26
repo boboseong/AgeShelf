@@ -160,6 +160,7 @@ const tabDesc: Record<string, string> = {
     let showRead = false, hiddenRead = 0, readAtCompute = 0;
     const readOn = () => window.AgeShelfRead.count() > 0;
     function paintReadBar() {
+      if ($('#list').hidden) return;
       const n = Math.max(0, hiddenRead + (window.AgeShelfRead.count() - readAtCompute)), bar = $('#readBar');
       bar.hidden = !n && !showRead;
       bar.innerHTML = showRead
@@ -296,7 +297,7 @@ const tabDesc: Record<string, string> = {
     // 연도별 대출순: 그 해 파일(행 [isbn, 대출, hy 연도별 순위…], 대출순. 순위 없는 행은 [isbn, 대출])을 받아 Map 으로. 카드 정보는 색인에서 가져온다
     async function loadYear() {
       const y = state.tab === 'popular' ? state.y : 0;
-      if (!y) { yearMap = null; return null; }
+      if (!y) return null;
       if (!yearData.has(y)) {
         const p = fetch(`${base}/data/year/${y}/${age}.json?v=${window.__dataVersion || ''}`)
           .then((r) => { if (!r.ok) throw new Error(`year ${y}: ${r.status}`); return r.json(); })
@@ -304,9 +305,7 @@ const tabDesc: Record<string, string> = {
         p.catch(() => yearData.delete(y));       // 실패한 요청은 다음에 다시 시도
         yearData.set(y, p);
       }
-      const m = await yearData.get(y);
-      if (state.y === y) yearMap = m;
-      return m;
+      return yearData.get(y);
     }
     // 도서관당 대출: 나이 파일 하나(낱권·전집 두 목록, 순위순 행 [isbn, 대출 합, 연수, 소장 건수, 100곳당 연 대출, 대출순, 판 수]). 카드 정보는 색인에서
     async function loadPerlib() {
@@ -315,7 +314,7 @@ const tabDesc: Record<string, string> = {
         const toMap = (rows) => new Map((rows || []).map((r, k) => [r[0], [k + 1, r[1], r[2], r[3], r[4], r[5], r[6] || 1, r[7] || 0]]));
         plLoading = fetch(`${base}/data/perlib/${age}.json?v=${window.__dataVersion || ''}`)
           .then((r) => { if (!r.ok) throw new Error(`perlib: ${r.status}`); return r.json(); })
-          .then((j) => { plData = { years: j.years || [], min: j.min_libs || {}, book: toMap(j.book), set: toMap(j.set) }; return plData; });
+          .then((j) => ({ years: j.years || [], min: j.min_libs || {}, book: toMap(j.book), set: toMap(j.set) }));
         plLoading.catch(() => { plLoading = null; });       // 실패한 요청은 다음에 다시 시도
       }
       return plLoading;
@@ -369,9 +368,12 @@ const tabDesc: Record<string, string> = {
       return one.rows;
     }
     function renderMore() {
+      if (!current) return;
       const chunk = current.slice(shown, shown + PAGE);
       const active = { topic: state.topic, form: state.form };
-      $('#list').insertAdjacentHTML('beforeend', chunk.map((b, k) => window.AgeShelfCard(b, { rank: shown + k + 1, age, ageLabel: label, profAges, base, topics, sortBy: state.tab, more: more.get(b.i), year: state.tab === 'popular' ? state.y : 0, histYears: yearMap ? yearMap.hy : [], plYears: plData ? plData.years : [], active })).join(''));
+      const html = chunk.map((b, k) => window.AgeShelfCard(b, { rank: shown + k + 1, age, ageLabel: label, profAges, base, topics, sortBy: state.tab, more: more.get(b.i), year: state.tab === 'popular' ? state.y : 0, histYears: yearMap ? yearMap.hy : [], plYears: plData ? plData.years : [], active })).join('');
+      if (shown) $('#list').insertAdjacentHTML('beforeend', html);
+      else $('#list').innerHTML = html;
       shown += chunk.length;
       const left = current.length - shown;
       $('#moreBtn').hidden = left <= 0;
@@ -399,33 +401,49 @@ const tabDesc: Record<string, string> = {
     let renderId = 0;
     async function render() {
       const id = ++renderId;
+      const list = $('#list'), info = $('#listInfo');
+      const year = state.tab === 'popular' ? state.y : 0;
+      const message = year ? `${year}년 목록을 불러오는 중…` : '목록을 불러오는 중…';
+      // 조건을 바꾸는 즉시 이전 목록·권수·추가 로드를 감춘다. 새 카드가 준비될 때까지 표시하지 않는다.
+      current = null; shown = 0;
+      list.hidden = $('#more').hidden = $('#moreBtn').hidden = $('#readBar').hidden = true;
+      list.setAttribute('aria-busy', 'true');
+      document.querySelectorAll('.chip[data-ce] small').forEach(el => { el.textContent = ''; });
       syncUI();
       // 색인을 기다리는 동안 같은 조건일 때만 미리 만든 인기순 카드를 보여 준다.
       const showTeaser = !index && state.tab === 'popular' && !state.y && !state.libOnly && !readOn()
         && activeCe() === popularCe && conditions().every(([k]) => k === 'ce');
       $('#teaser').hidden = !showTeaser;
-      $('#listInfo').textContent = showTeaser || state.libOnly ? '' : '불러오는 중…';
-      // 링크만 필요하면 소장 목록을 기다리지 않는다. 필터를 켠 동안은 이전 결과를 소장 책으로 보이지 않게 한다.
+      info.textContent = showTeaser || state.libOnly ? '' : message;
+      // 소장 조회가 먼저 끝나면 남은 색인·연도 조회 안내를 이어서 보여 준다. 링크만 필요하면 기다리지 않는다.
       const held = window.AgeShelfLoadHoldings(state.lib?.code, state.libOnly);
-      if (state.libOnly) {
-        $('#list').hidden = $('#more').hidden = $('#readBar').hidden = true;
+      if (state.libOnly) held.then(set => {
+        if (set && id === renderId && list.hasAttribute('aria-busy')) info.textContent = message;
+      });
+      let libSet, yearResult, perlibResult;
+      try {
+        [libSet, yearResult, perlibResult] = await Promise.all([state.libOnly ? held : null, loadYear(), loadPerlib(), loadIndex()]);
+      } catch (e) {
+        if (id !== renderId) return;
+        info.textContent = '목록 데이터를 불러오지 못했습니다. 새로고침(Ctrl+F5) 해 주세요.';
+        console.error(e);
+        return;
+      } finally {
+        if (id === renderId) list.removeAttribute('aria-busy');
       }
-      let libSet;
-      try { [libSet] = await Promise.all([state.libOnly ? held : null, loadIndex(), loadYear(), loadPerlib()]); }
-      catch (e) { if (id === renderId) $('#listInfo').textContent = '목록 데이터를 불러오지 못했습니다. 새로고침(Ctrl+F5) 해 주세요.'; console.error(e); return; }
-      if (id !== renderId) return;
-      if (state.libOnly && !libSet) return;
-      $('#list').hidden = $('#more').hidden = false;
-      const year = state.tab === 'popular' ? state.y : 0;
+      if (id !== renderId || (state.libOnly && !libSet)) return;
+      yearMap = yearResult; plData = perlibResult;
       const rating = $('.card.rating')?.dataset.isbn;   // 첫 화면 카드에서 별점을 고르는 중에 목록이 도착해 카드가 바뀌면, 같은 책에서 이어 고르게 한다
-      current = compute(libSet); shown = 0;
-      document.querySelectorAll('.chip[data-ce] small').forEach((el) => { el.textContent = ceCounts ? ceCounts.get(Number(el.parentElement.dataset.ce)).toLocaleString() : ''; });
-      $('#teaser').hidden = true; $('#list').innerHTML = '';
-      $('#listInfo').innerHTML = infoLine(year);
-      $('#list').toggleAttribute('data-hide-read', !showRead);   // 숨기는 목록이면 별점을 준 카드가 바로 사라진다(card.js)
-      paintReadBar();
+      current = compute(libSet);
       renderMore();
+      document.querySelectorAll('.chip[data-ce] small').forEach((el) => { el.textContent = ceCounts ? ceCounts.get(Number(el.parentElement.dataset.ce)).toLocaleString() : ''; });
+      info.innerHTML = infoLine(year);
+      list.toggleAttribute('data-hide-read', !showRead);   // 숨기는 목록이면 별점을 준 카드가 바로 사라진다(card.js)
+      $('#teaser').hidden = true;
+      list.hidden = $('#more').hidden = false;
+      paintReadBar();
       if (rating) $(`#list > .card[data-isbn="${rating}"] .rd[data-read]`)?.click();
+      return true;
     }
     // 도서관: 탭 위 한 줄. 고르면 localStorage 에 남아 다른 페이지에도 이어진다
     // 위치 요청·지역 조회보다 뒤에 연 선택창이나 직접 고른 도서관을 오래된 응답으로 덮지 않는다.
@@ -591,8 +609,7 @@ const tabDesc: Record<string, string> = {
     }
     // 뒤로·앞으로 가기: 주소대로 조건을 되살리고, 적어 둔 카드 수만큼 그린 뒤 그 스크롤 위치로
     async function restore(saved) {
-      if (saved && typeof saved.y === 'number') await loadIndex().catch(() => {});
-      await render();
+      if (!await render()) return;
       if (saved && typeof saved.y === 'number') {
         while (shown < (saved.shown || 0) && !$('#moreBtn').hidden) renderMore();
         scrollTo(0, saved.y);
