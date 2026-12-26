@@ -25,7 +25,7 @@ const nBooks: number = searchMeta.n;
   </div>
   <div class="sbox">
     <input id="q" type="search" placeholder="예: 달님 안녕, 안녕달, 보림" aria-label="책 제목·저자·출판사" autocomplete="off" />
-    <label><input id="picOnly" type="checkbox" />그림책만</label>
+    <label><input id="picOnly" type="checkbox" autocomplete="off" />그림책만</label>
   </div>
   <details class="filters" id="filters">
     <summary>필터 <span id="filterSummary" class="sub"></span></summary>
@@ -62,7 +62,7 @@ const nBooks: number = searchMeta.n;
     .bdg { min-height:22px; }
     .kwhit { font-style:normal; color:var(--accent2); }
   </style>
-  <script is:inline define:vars={{ profAges, base, kdc1Names, flagTags, forms, topics }}>
+  <script is:inline define:vars={{ profAges, base, kdc1Names, flagTags, forms, topics, nBooks }}>
     const $ = (s) => document.querySelector(s);
     const PAGE = 60;
     const norm = (s) => (s || '').toLowerCase().replace(/\s+/g, '');
@@ -77,6 +77,137 @@ const nBooks: number = searchMeta.n;
     const t0 = performance.now(); window.__searchTiming = {};
     const picOnly = $('#picOnly');
     const state = { kdc1: new Set(), form: new Set(), flag: new Set(), topic: new Set() };
+    // 공유 주소에는 공개 검색 조건, 펼친 권수, 위치 기준 ISBN만 둔다. 도서관과 소장 필터는 이 기기 설정을 따른다.
+    const fields = Object.keys(state);
+    const allowed = Object.fromEntries(fields.map(f => [f, new Set(Array.from(document.querySelectorAll(`.chip[data-f="${f}"]`), c => c.dataset.v))]));
+    let limit = PAGE, place = null, restoring = false, positionTimer, alignFrame, aligned, drawFrame;
+    function readView() {
+      const params = new URLSearchParams(location.search);
+      $('#q').value = params.get('q') || '';
+      picOnly.checked = params.get('pic') === '1';
+      for (const f of fields) {
+        state[f] = new Set(params.getAll(f).flatMap(v => v.split(',')).filter(v => allowed[f].has(v)));
+      }
+      const n = Number(params.get('shown'));
+      limit = Number.isSafeInteger(n) && n > PAGE && n <= nBooks ? n : PAGE;
+      const isbn = new URLSearchParams(location.hash.slice(1)).get('isbn');
+      const saved = history.state?.search;
+      const local = saved?.url === location.pathname + location.search + location.hash;
+      $('#filters').open = local && !!saved.open;
+      place = local ? saved.place : isbn && /^[0-9Xx -]{1,20}$/.test(isbn) ? { isbn } : null;
+      restoring = !!place;
+    }
+    function writeView(save = false) {
+      const p = new URLSearchParams();
+      if (norm($('#q').value)) p.set('q', $('#q').value);
+      if (picOnly.checked) p.set('pic', '1');
+      for (const f of fields) if (state[f].size) p.set(f, [...state[f]].join(','));
+      if (limit > PAGE) p.set('shown', String(limit));
+      const hash = place?.isbn ? '#' + new URLSearchParams({ isbn: place.isbn }) : '';
+      const url = location.pathname + (p.toString() ? '?' + p : '') + hash;
+      if (save || url !== location.pathname + location.search + location.hash) {
+        history.replaceState({ ...history.state, search: { url, place, open: $('#filters').open } }, '', url);
+      }
+    }
+    function releaseCard() {
+      if (!aligned) return;
+      document.documentElement.style.overflowAnchor = '';
+      cancelAnimationFrame(alignFrame);
+      alignFrame = 0; aligned = null;
+    }
+    function resetRange() {
+      clearTimeout(positionTimer);
+      releaseCard();
+      place = null; restoring = false; limit = PAGE;
+    }
+    function changed() {
+      resetRange();
+      render();
+    }
+    function remember(card) {
+      clearTimeout(positionTimer);
+      if ((!card && restoring) || !T || (libOnly && !libSet)) return;
+      restoring = false;
+      const focus = !!card;
+      if (!card && scrollY > 0) {
+        const edge = $('header').getBoundingClientRect().bottom;
+        for (const el of document.querySelectorAll('#out .card, #kwOut .card')) {
+          const rect = el.getBoundingClientRect();
+          if (rect.top >= innerHeight) break;
+          if (rect.bottom > edge) { card = el; break; }
+        }
+      }
+      place = card ? { isbn: card.dataset.isbn, top: card.getBoundingClientRect().top, focus } : { y: scrollY };
+      writeView(true);
+    }
+    // 표지 조각이 저자·키워드 줄을 채워 카드 높이가 달라지면 같은 책 위치를 다시 맞춘다.
+    function alignCard() {
+      alignFrame = 0;
+      if (!aligned?.card.isConnected) return;
+      scrollBy(0, aligned.card.getBoundingClientRect().top - aligned.top);
+      aligned.y = scrollY;
+    }
+    function restorePosition() {
+      if (!restoring || !T || (libOnly && !libSet)) return;
+      const card = place.isbn && $(`a.card[data-isbn="${CSS.escape(place.isbn)}"]`);
+      if (drawFrame || (!card && place.isbn && kwQuery && !kwRows)) return;
+      restoring = false;
+      if (card) {
+        const top = Number.isFinite(place.top) && place.top < innerHeight ? place.top : $('header').getBoundingClientRect().bottom + 8;
+        // 브라우저의 자동 스크롤 보정과 표지 조각을 채운 뒤의 보정이 두 번 적용되지 않게 한다.
+        document.documentElement.style.overflowAnchor = 'none';
+        aligned = { card, top };
+        alignCard();
+        if (place.focus) card.focus({ preventScroll: true });
+      } else if (Number.isFinite(place.y)) scrollTo(0, place.y);
+      else { place = null; writeView(); }
+    }
+    readView();
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    // 내용 검색을 기다리는 동안 다른 결과를 직접 훑기 시작했다면 늦은 응답으로 다시 끌어가지 않는다.
+    // 포커스 이동, 다시 시도 버튼, 브라우저가 일으킨 scroll 이벤트만으로는 대기 중인 ISBN을 지우지 않는다.
+    function userScroll(delta) {
+      if (!delta) return;
+      releaseCard();
+      if (!restoring) return;
+      const end = document.documentElement.scrollHeight - innerHeight;
+      if (delta > 0 ? scrollY >= end : scrollY <= 0) return;
+      restoring = false; place = null;
+      writeView(true);
+    }
+    window.addEventListener('wheel', e => {
+      if (!e.ctrlKey && !e.shiftKey) userScroll(e.deltaY);
+    }, { passive: true });
+    let touchY;
+    window.addEventListener('touchstart', e => { touchY = e.touches[0]?.clientY; }, { passive: true });
+    window.addEventListener('touchmove', e => {
+      const dy = touchY - e.touches[0]?.clientY;
+      if (e.touches.length === 1 && Math.abs(dy) > 6) userScroll(dy);
+    }, { passive: true });
+    window.addEventListener('keydown', e => {
+      if (e.defaultPrevented || e.target.closest('input, textarea, select, button, summary')) return;
+      if (['PageDown', 'ArrowDown', 'End', ' '].includes(e.key)) userScroll(e.key === ' ' && e.shiftKey ? -1 : 1);
+      if (['PageUp', 'ArrowUp', 'Home'].includes(e.key)) userScroll(-1);
+    });
+    window.addEventListener('scroll', () => {
+      if (aligned && (alignFrame || Math.abs(scrollY - aligned.y) < 2)) return;
+      releaseCard();
+      clearTimeout(positionTimer);
+      positionTimer = setTimeout(() => remember(), 160);
+    }, { passive: true });
+    document.addEventListener('click', (e) => {
+      const card = e.target.closest('a.card[data-isbn]');
+      if (card && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) remember(card);
+    });
+    window.addEventListener('pagehide', () => {
+      clearTimeout(positionTimer);
+      if (!place?.focus) remember();
+      releaseCard();
+    });
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) { readView(); restorePosition(); }
+    });
+    window.addEventListener('popstate', () => { resetRange(); readView(); render(); });
     let libOnly = false, libCode, libSet = null, libRequest = 0;
     function syncLib(force = false) {
       const lib = window.AgeShelfLib.get(), only = window.AgeShelfLib.only();
@@ -84,6 +215,8 @@ const nBooks: number = searchMeta.n;
       $('#libName').textContent = lib?.name || '';
       $('#libOnly').checked = only;
       if (!force && libCode === lib?.code && libOnly === only) return;
+      if (!force && !only && !libOnly) { libCode = lib?.code; return; }
+      if (!force) resetRange();
       const id = ++libRequest;
       libCode = lib?.code; libOnly = only;
       libSet = null;
@@ -132,6 +265,7 @@ const nBooks: number = searchMeta.n;
         }
         const bd = el.querySelector('.bdg'); if (bd && b) bd.outerHTML = badgesHTML(b);
         el.classList.remove('pending');
+        if (aligned && !alignFrame) alignFrame = requestAnimationFrame(alignCard);
       }).catch(() => {});
     }
     // 배지는 나이 목록 카드와 같게 최대 3개(형태 + 주제 2, 고른 주제가 먼저). 카드 전체가 링크라 누를 수 없는 표시용. 조각이 오면 채운다
@@ -145,7 +279,7 @@ const nBooks: number = searchMeta.n;
       // 나이 페이지 카드와 같은 틀: 표지(왼쪽 세로를 채움) · 제목 · 저자·출판사 · 짧은 지표 · 배지 · 막대 (표지·막대는 조각이 오면 채운다)
       const line = [window.AgeShelfRead.rating(b.isbn) ? `<span class="rdmark">읽은 책 ★${window.AgeShelfRead.rating(b.isbn)}</span>` : '', window.AgeShelfWant.has(b.isbn) ? '<span class="wtmark">빌릴 책에 담음</span>' : '',
         `<span>총 ${b.total.toLocaleString()}번 빌림</span>`].filter(Boolean).join('\u00a0· ');
-      return `<a class="card pending" href="${href}" data-r="${b.r}">
+      return `<a class="card pending" href="${href}" data-r="${b.r}" data-isbn="${esc(b.isbn)}">
         <div class="cv"><div class="cover"></div></div>
         <div class="cbody">${window.AgeShelfTitle(b.title)}
         <div class="meta">${window.AgeShelfByline(b.authors, b.pub, '')}</div>
@@ -170,22 +304,30 @@ const nBooks: number = searchMeta.n;
     function append(box, list, from, n) {
       const chunk = list.slice(from, from + n);
       box.insertAdjacentHTML('beforeend', chunk.map(card).join(''));
-      box.querySelectorAll('.card.pending:not([data-f])').forEach(el => {
-        el.dataset.f = '1';
+      for (let i = from; i < from + chunk.length; i++) {
+        const el = box.children[i];
         if (visible) visible.observe(el); else fill(el);
-      });
+      }
       return chunk.length;
     }
-    // 제목 결과를 다 그린 뒤에 내용 결과를 이어 그린다 (더 보기 한 번에 PAGE 권)
+    // 제목과 뒤늦게 오는 내용 결과가 같은 표시 한도를 나눠 쓴다.
     function renderMore() {
-      let room = PAGE;
-      if (shown < hits.length) { const n = append($('#out'), hits, shown, room); shown += n; room -= n; }
+      cancelAnimationFrame(drawFrame);
+      const total = hits.length + kwHits.length;
+      if ((!kwQuery || kwRows) && (!libOnly || libSet)) limit = Math.min(limit, Math.max(PAGE, total));
+      const target = Math.min(limit, total);
+      // 많은 결과를 펼친 주소도 한 프레임에 세 쪽까지만 그린다.
+      let room = Math.min(PAGE * 3, target - shown - kwShown);
+      if (room > 0 && shown < hits.length) { const n = append($('#out'), hits, shown, room); shown += n; room -= n; }
       if (room > 0 && shown >= hits.length && kwShown < kwHits.length) kwShown += append($('#kwOut'), kwHits, kwShown, room);
+      drawFrame = shown + kwShown < target ? requestAnimationFrame(renderMore) : 0;
       syncMore();
+      writeView();
+      restorePosition();
     }
     function syncMore() {
       const left = hits.length - shown + kwHits.length - kwShown;
-      $('#moreBtn').hidden = left <= 0; $('#moreBtn').textContent = left > 0 ? `더 보기 (남은 ${left.toLocaleString()}권)` : '';
+      $('#moreBtn').hidden = !!drawFrame || left <= 0; $('#moreBtn').textContent = left > 0 ? `더 보기 (남은 ${left.toLocaleString()}권)` : '';
       $('#kwHead').hidden = !kwHits.length || shown < hits.length;
     }
     function passes(b) {
@@ -200,6 +342,12 @@ const nBooks: number = searchMeta.n;
       const wait = q && !kwRows ? (kwFailed ? '내용 검색을 불러오지 못했습니다.' : '내용에서 더 찾는 중…') : '';
       const empty = libOnly ? '조건에 맞는 소장 책이 0권입니다.' : '맞는 책이 없습니다.';
       $('#count').textContent = [n ? `${n.toLocaleString()}권` : '', wait || (n && k ? `내용에서 ${k.toLocaleString()}권 더` : '')].filter(Boolean).join(' · ') || (k ? '' : empty);
+      if (q && kwFailed) {
+        const retry = document.createElement('button');
+        retry.type = 'button'; retry.className = 'linkbtn'; retry.id = 'kwRetry'; retry.textContent = '내용 검색 다시 시도';
+        retry.addEventListener('click', () => { requestKeywords(q); countLine(q); }, { once: true });
+        $('#count').append(' ', retry);
+      }
     }
     // 내용으로만 맞은 책: 제목·저자·출판사에는 없고 책소개 키워드에 검색어가 있는 책 (대출 많은 순)
     function kwMatch() {
@@ -221,21 +369,21 @@ const nBooks: number = searchMeta.n;
           window.__searchTiming.kw = Math.round(performance.now() - t0);
           // 먼저 그린 제목과 사용자가 펼친 '더 보기'는 유지한다.
           kwHits = kwMatch(); kwShown = 0; $('#kwOut').innerHTML = '';
-          if (shown >= hits.length) kwShown += append($('#kwOut'), kwHits, 0, PAGE);
-          syncMore();
+          renderMore();
         } catch (e) {
           if (id !== request) return;
           kwFailed = true; console.error(e);
+          restorePosition();
         }
         countLine(q);
       }, 150);
     }
     function render() {
+      cancelAnimationFrame(drawFrame); drawFrame = 0;
       const filtering = syncChips();
       const q = norm($('#q').value);
-      const params = new URLSearchParams(location.search);
-      if (q) params.set('q', $('#q').value); else params.delete('q');
-      history.replaceState(null, '', `${location.pathname}${params.toString() ? '?' + params : ''}`);
+      if (!q && !filtering) resetRange();
+      writeView();
       if (!T) {
         if (q || filtering) loadTitle();
         else $('#count').textContent = '';
@@ -256,21 +404,22 @@ const nBooks: number = searchMeta.n;
       renderMore();
       if (q && !window.__searchTiming.first) window.__searchTiming.first = Math.round(performance.now() - t0);
     }
-    $('#q').addEventListener('input', render);
-    picOnly.addEventListener('change', render);
-    $('#moreBtn').addEventListener('click', renderMore);
+    $('#q').addEventListener('input', changed);
+    picOnly.addEventListener('change', changed);
+    $('#moreBtn').addEventListener('click', () => {
+      limit = shown + kwShown + PAGE;
+      renderMore();
+      remember();
+    });
     document.querySelectorAll('.chip[data-f]').forEach((c) => c.addEventListener('click', () => {
-      const s = state[c.dataset.f]; s.has(c.dataset.v) ? s.delete(c.dataset.v) : s.add(c.dataset.v); render();
+      const s = state[c.dataset.f]; s.has(c.dataset.v) ? s.delete(c.dataset.v) : s.add(c.dataset.v); changed();
     }));
     $('#clearFilters')?.addEventListener('click', () => {
       picOnly.checked = false;
       state.kdc1.clear(); state.form.clear(); state.flag.clear(); state.topic.clear();
-      render();
+      changed();
     });
-    (new URLSearchParams(location.search).get('topic') || '').split(',').filter(Boolean).forEach((v) => state.topic.add(v));
-    const q0 = new URLSearchParams(location.search).get('q');
-    if (q0) { $('#q').value = q0; }
-    $('#q').focus();
+    if (!restoring) $('#q').focus({ preventScroll: true });
     async function getJSON(name) {
       const r = await fetch(`${base}/data/search/${name}?v=${v}`);
       if (!r.ok) throw new Error('search: ' + r.status);
