@@ -4,12 +4,12 @@ import Limits from '../components/Limits.astro';
 import meta from '../data/meta.json';
 import { FEEDBACK_URL, SITE_BASE } from '../config';
 import { FIREBASE_CONFIG } from '../firebase.config';
-import { splitTitle, bandLabel } from '../lib/biblio.js';
+import { splitTitle, bandLabel, fitPercent } from '../lib/biblio.js';
 const base = SITE_BASE;
 const m = meta as any;
 const ages: number[] = meta.ages;
 const labels: Record<string, string> = m.labels ?? {};
-const centMinPct = Math.round((m.cent_min ?? 0.3) * 100);
+const centMinPct = fitPercent(m.cent_min ?? 0.3);
 const minLoans: number = m.min_loans ?? 30;
 const wCent: number = m.w_cent ?? 50;
 const wPop: number = m.w_pop ?? 50;
@@ -72,9 +72,10 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
     <dl>
       <dt>연령 적합도 <small>0~100%</small></dt>
       <dd>
-        이 책을 빌린 아이들의 나이 분포에서 우리 아이 나이가 얼마나 <b>한가운데</b>에 가까운지를 봅니다(한가운데 100%, 양 끝 0%).
-        여러 나이가 두루 보는 책이면 그 가운데 나이에서 높습니다. 이미 지난 어린 책에는 엄격하게, 앞으로 볼 큰 책에는 너그럽게 매깁니다.
-        80% 이상은 "딱 맞음", 50% 이상은 "잘 맞음", {centMinPct}% 이상은 "가장자리"로 표시합니다.
+        또래의 도서관 대출 기록으로 계산합니다. 이 책을 빌린 아이들의 <b>중심 나이</b>에 얼마나 가까운지와 그 나이의 대출 비중이 가장 높은 나이에 비해 얼마나 큰지를 함께 봅니다.
+        이미 지난 어린 책에는 엄격하게, 앞으로 볼 큰 책에는 너그럽게 매깁니다. 아이의 읽기 능력이나 책의 난이도는 평가하지 않습니다.
+        인기순과 인기·적합도순 카드에는 80% 이상을 ‘딱 맞음’, 50~79%를 ‘잘 맞음’으로 표시하고 50% 미만은 숫자로 보여 줍니다.
+        필터의 ‘가장자리 이상’은 {centMinPct}% 이상인 책을 모두 포함합니다.
       </dd>
       <dt>종합 점수 <small>100점</small></dt>
       <dd>
@@ -105,7 +106,7 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
         <dd>
           {plSpan}에 그 나이 아이들이 빌린 횟수를 <b>그 책을 가진 전국 도서관 수</b>로 나눈 순서입니다(소장한 도서관 100곳당 1년에 빌린 횟수).
           대출순은 많이 비치된 책이 유리한데, 여기서는 덜 비치됐어도 있는 곳에서 자주 빌려 가는 책이 올라옵니다.
-          {perlib.cent_min ? `연령 적합도 ${Math.round(perlib.cent_min * 100)}% 이상이고 ` : ''}소장 도서관 {perlib.min_libs}곳 이상인 책만 싣고{perlib.min_libs < 150 ? '(소장 150곳 미만 희귀 도서는 3년 모두 대출이 잡힌 책만)' : ''}, 여러 권을 한꺼번에 빌려 가는 전집은 따로 모았습니다.
+          {perlib.cent_min ? `연령 적합도 ${fitPercent(perlib.cent_min)}% 이상이고 ` : ''}소장 도서관 {perlib.min_libs}곳 이상인 책만 싣고{perlib.min_libs < 150 ? '(소장 150곳 미만 희귀 도서는 3년 모두 대출이 잡힌 책만)' : ''}, 여러 권을 한꺼번에 빌려 가는 전집은 따로 모았습니다.
           같은 책의 여러 판은 대출도 소장도 판마다 더해서 셉니다.
         </dd>
       </>}
@@ -124,7 +125,7 @@ const exLabel = labels[String(exAge)] ?? `${exAge}세`;
           예시는 「{splitTitle(ex.title).main}」입니다. 막대는 이 책을 빌린 아이들의 나이별 비중({barSpan})이고, 가장 높은 막대에 맞춰 그렸습니다. 주황색이 지금 보고 있는 나이({exLabel})입니다.
           연령 적합도와 종합 점수는 {allSpan} 대출을 모두 넣어 계산하므로, 막대에 보이지 않는 큰 아이 쪽 대출도 점수에는 들어 있습니다.
           {years.length > 0 && <>인기순에서 연도를 고르면 이 자리에 연도별 순위가 점으로 나옵니다(<a href="#lists">목록 종류</a>의 인기순).</>}
-          빌린 아이들의 중앙 나이는 {Number(ex.median ?? ex.peak).toFixed(1)}세, {exLabel} 연령 적합도는 {Math.floor((ex.cent ?? 0) * 100)}%입니다.
+          빌린 아이들의 중앙 나이는 {Number(ex.median ?? ex.peak).toFixed(1)}세, {exLabel} 연령 적합도는 {fitPercent(ex.cent)}%입니다.
           책 상세 첫 문장의 "{bandLabel(ex.band, labels)} 아이들이 많이 빌립니다"는 빌린 아이들 가운데 절반이 몰린 나이 구간입니다.
         </p>
       </div>

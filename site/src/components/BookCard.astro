@@ -2,7 +2,7 @@
 import meta from '../data/meta.json';
 import naruLinks from '../data/naru-links.json';
 import { SITE_BASE } from '../config';
-import { naruLink, splitTitle, credits, pubYear } from '../lib/biblio.js';
+import { naruLink, splitTitle, credits, pubYear, fitLabel, fitPercent } from '../lib/biblio.js';
 import Cover from './Cover.astro';
 const base = SITE_BASE;
 const { b, rank, age, sortBy = 'popular' } = Astro.props;   // sortBy: 'popular' 인기순(나이 페이지 첫 화면) · 'fit' 인기·적합도순
@@ -16,13 +16,13 @@ const labels: Record<string, string> = (meta as any).labels ?? {};
 const topicNames: string[] = (meta as any).topics ?? [];
 const ageLabel = labels[String(age)] ?? `${age}세`;
 const max = Math.max(...prof, 1e-9);
-const centPct = Math.floor((b.cent ?? 0) * 100);
+const centPct = fitPercent(b.cent);
 const href = `${base}/b/?isbn=${b.isbn13}`;
 // 나이 페이지 첫 화면 카드. card.js 의 AgeShelfCard(같은 sortBy)·AgeShelfBadges·AgeShelfActs 와 같은 마크업이어야 한다.
 // 배지는 최대 3개: 형태 1 + 주제 2 (하나도 없으면 배지 줄을 그리지 않는다).
 // 표지 아래 [별점][담기](.cvacts)는 card.js AgeShelfCvActs 와 같은 마크업 — 읽은 책 기록(PLAN 12)은 브라우저에서 AgeShelfSyncRead 가 맞춘다.
 // 맨 아래 줄(.grp)은 늘 있고 오른쪽 끝에 [정보나루 또는 도서관][알라딘] 작은 링크(AgeShelfActs inline). 도서관 링크는 도서관을 고르면 브라우저에서 AgeShelfSyncActs 가 보이게 한다
-const centLabel = centPct >= 80 ? '딱 맞음' : centPct >= 50 ? '잘 맞음' : centPct >= 30 ? '가장자리' : '다른 나이 책';
+const fitText = fitLabel(ageLabel, centPct);
 const topicIdx = (b.topics ?? []).map((t: string) => topicNames.indexOf(t)).filter((i: number) => i >= 0).sort((x: number, y: number) => x - y).slice(0, 2);   // 색인은 비트라 주제 번호 순 — 색인 로드 뒤 카드와 같게
 const loans = Number(b.loan_count).toLocaleString();
 const hasBadges = (b.form && b.form !== '기타') || !!b.picture || topicIdx.length > 0;
@@ -43,10 +43,12 @@ const byline = [credits(b.authors), [pub, pubYear(b.year)].filter(Boolean).join(
     <a href={href}>
       <div class="title">{main}</div>{sub && <div class="tsub">{sub}</div>}
       <div class="meta">{byline}</div>
-      {sortBy === 'popular'
-        ? <div class="rank">#{rank}{DOT}<b><span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></b>{DOT}{centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : <span>{ageLabel} 적합도 {centPct}%</span>}</div>
-        : <div class="rank">#{rank}{DOT}{centPct >= 50 ? <span title={`연령 적합도 ${centPct}%`}>{ageLabel}에 {centLabel}</span> : <span>{ageLabel} 적합도 {centPct}%</span>}{DOT}<span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></div>}
     </a>
+    <div class="rank">
+      <a href={href} tabindex="-1">#{rank}{sortBy === 'popular' && <>{DOT}<b><span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></b></>}</a>{DOT}
+      <button type="button" class="fit-help" data-fit-pct={centPct} aria-haspopup="dialog" aria-controls="fitDialog" aria-label={`${fitText}, 연령 적합도 설명 보기`}>{fitText}</button>
+      {sortBy !== 'popular' && <>{DOT}<a href={href} tabindex="-1"><span title={`${ageLabel} 대출 ${loans}건`}>{loans}번 빌림</span></a></>}
+    </div>
     {hasBadges && <div class="badges">
       {b.form && b.form !== '기타' ? <button type="button" class="badge tag" data-f="form" data-v={b.form} aria-pressed="false" title="이 조건으로 거르기">{b.form}</button> : b.picture && <span class="badge pic">그림책</span>}
       {topicIdx.map((i: number) => <button type="button" class="badge tag topic" data-f="topic" data-v={String(i)} aria-pressed="false" title="이 조건으로 거르기">{topicNames[i]}</button>)}

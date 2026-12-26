@@ -4,6 +4,18 @@
 //   브라우저: Base.astro 가 이 파일 원문을 head 에 넣어 window.AgeShelfBiblio 로 연다 (card.js 보다 먼저)
 // 그래서 이 파일은 export function 만 두고 다른 모듈을 가져오지 않는다.
 
+// 백분율 내림. 0.57 × 100이 56.999…가 되므로 가장 가까운 정수의 경계와 원값을 직접 비교한다.
+export function fitPercent(cent) {
+  const nearest = Math.round((cent ?? 0) * 100);
+  return cent < nearest / 100 ? nearest - 1 : nearest;
+}
+
+// 첫 화면과 색인 카드에 같은 문구를 쓴다. 백분율은 필터·정렬과 같이 내림한 값이다.
+export function fitLabel(age, pct) {
+  if (pct < 50) return `${age} 적합도 ${pct}%`;
+  return `${age} 대출 기준 ${pct >= 80 ? '딱 맞음' : '잘 맞음'}`;
+}
+
 // 정보나루에서 다른 책이 열렸을 때 서지를 확인한 링크만 교정한다. 소장 조회용 ISBN은 유지한다.
 // links[목록 ISBN] = [목록 제목, 확인된 출처 ISBN, 정보나루 seq]
 export function naruLink(isbn, title, original, links) {

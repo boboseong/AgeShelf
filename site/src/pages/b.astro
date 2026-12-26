@@ -123,7 +123,7 @@ const topics: string[] = (meta as any).topics ?? [];
     const isbn = new URLSearchParams(location.search).get('isbn') || '';
 
     // ── 서지 정리(제목·부제, 저자 표기, 주 연령 구간 첫 나이)는 목록 카드와 같은 규칙: src/lib/biblio.js (Base.astro 가 window.AgeShelfBiblio 로 연다)
-    const { splitTitle, credits, pubYear } = window.AgeShelfBiblio;
+    const { splitTitle, credits, pubYear, fitPercent } = window.AgeShelfBiblio;
     // 표지: 작은 썸네일 주소를 큰 표지 주소로 (실패하면 원래 주소로 돌아간다)
     function bigCover(u) {
       u = String(u || '');
@@ -192,7 +192,7 @@ const topics: string[] = (meta as any).topics ?? [];
       const best = has ? spanLabel(profAges[lo], profAges[hi]) : '';
       const BI = barAges.map((a) => profAges.indexOf(a)).filter((i) => i >= 0);
       const max = Math.max(...BI.map((i) => prof[i] || 0), 1e-9);
-      const bars = BI.map((i) => `<i class="${inBest(i) ? 'on' : ''}${obs[i] ? '' : ' miss'}" style="height:${Math.max(3, Math.round(100 * (prof[i] || 0) / max))}%" title="${ageLabel(profAges[i])} · ${obs[i] ? `대출 ${loans[i].toLocaleString()}건 · 적합도 ${Math.floor((cents[i] ?? 0) * 100)}%` : '자료 없음'}"></i>`).join('');
+      const bars = BI.map((i) => `<i class="${inBest(i) ? 'on' : ''}${obs[i] ? '' : ' miss'}" style="height:${Math.max(3, Math.round(100 * (prof[i] || 0) / max))}%" title="${ageLabel(profAges[i])} · ${obs[i] ? `대출 ${loans[i].toLocaleString()}건 · 적합도 ${fitPercent(cents[i])}%` : '자료 없음'}"></i>`).join('');
       const axis = BI.map((i) => `<span class="${inBest(i) ? 'on' : ''}">${ageLabel(profAges[i])}</span>`).join('');
       const legend = !has ? '' : iBar === iFit
         ? `<span class="sw"></span><span>가장 잘 맞는 나이: 막대도 적합도도 가장 높은 ${ageLabel(profAges[iBar])}</span>`
@@ -203,7 +203,7 @@ const topics: string[] = (meta as any).topics ?? [];
       const by = [esc(credits(b.authors)), [pubName ? (b.pubn ? `<a href="${base}/age/${tagAgeOf(b)}?pub=${encodeURIComponent(b.pubn)}" title="이 출판사 책 보기">${esc(pubName)}</a>` : esc(pubName)) : '', pubYear(b.year)].filter(Boolean).join('\u00a0·\u00a0')]
         .filter(Boolean).join('\u00a0· ');
       const rows = BI.map((i) => `<tr class="${inBest(i) ? 'on' : ''}"><td>${ageLabel(profAges[i])}</td>`
-        + (obs[i] ? `<td>${loans[i].toLocaleString()}</td><td>${Math.floor((cents[i] ?? 0) * 100)}%</td>` : '<td class="na">–</td><td class="na">–</td>')
+        + (obs[i] ? `<td>${loans[i].toLocaleString()}</td><td>${fitPercent(cents[i])}%</td>` : '<td class="na">–</td><td class="na">–</td>')
         + (obs[i] && elig(i) ? `<td class="rec">${Number(fits[i]).toFixed(1)}</td>` : '<td class="na">–</td>') + '</tr>').join('');
       const cover = window.AgeShelfCovers.image(b.isbn13, b.title, b.authors, b.cover, { large: bigCover });
       root.innerHTML = `

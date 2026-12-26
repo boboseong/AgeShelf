@@ -1,5 +1,5 @@
 // site/에서 npm run build 후 node --test tests/catalog.test.mjs
-import { naruLink } from '../src/lib/biblio.js';
+import { fitLabel, fitPercent, naruLink } from '../src/lib/biblio.js';
 import { addDescriptions } from '../scripts/compact.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -10,6 +10,20 @@ const raw = new URL('../public/data/', import.meta.url);
 const built = new URL('../dist/data/', import.meta.url);
 const json = async (root, name) => JSON.parse(await readFile(new URL(name, root), 'utf8'));
 const files = async folder => (await readdir(new URL(folder + '/', raw))).filter(f => f.endsWith('.json'));
+
+test('연령 적합도는 0.29·0.57·0.58의 곱셈 오차를 바로잡고 실제 소수점 아래는 내린다', () => {
+  assert.deepEqual([0.29, 0.57, 0.58].map(fitPercent), [29, 57, 58]);
+  for (let pct = 1; pct <= 100; pct++) {
+    assert.equal(fitPercent(pct / 100), pct);
+    assert.equal(fitPercent(pct / 100 - Number.EPSILON), pct - 1);
+  }
+  assert.equal(fitPercent(0.57999), 57);
+  assert.equal(fitPercent(0), 0);
+  assert.equal(fitPercent(null), 0);
+  assert.equal(fitLabel('3세', fitPercent(0.49999)), '3세 적합도 49%');
+  assert.equal(fitLabel('3세', fitPercent(0.50)), '3세 대출 기준 잘 맞음');
+  assert.equal(fitLabel('3세', fitPercent(0.80)), '3세 대출 기준 딱 맞음');
+});
 
 test('소개는 제목과 ISBN이 모두 일치하고 내용이 있을 때만 추가한다', () => {
   const shard = {

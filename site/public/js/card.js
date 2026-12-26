@@ -4,7 +4,6 @@
   const Q36 = '0123456789abcdefghijklmnopqrstuvwxyz';
   const DOT = '\u00a0· ';   // 구분점은 앞말에 붙인다 — 줄이 "·"로 시작하지 않게 (BookCard.astro 도 같다)
   const SHAPES = ['대칭', '더 큰 아이 쪽으로 넓음', '더 어린 아이부터 봄'];
-  function centLabel(pct) { return pct >= 80 ? '딱 맞음' : pct >= 50 ? '잘 맞음' : pct >= 30 ? '가장자리' : '다른 나이 책'; }
   // 비중 10자(1~10세, 0~35) → 숫자 배열 (그 안의 최고점 대비 %)
   window.AgeShelfProf = function (q) {
     if (Array.isArray(q)) return q;
@@ -54,10 +53,11 @@
     const tip = `${span} ${ageLabel} 대출 ${Number(b.pll).toLocaleString()}건(대출순 ${Number(b.plk).toLocaleString()}위) ÷ (소장 도서관 ${Number(b.plb).toLocaleString()}곳${eds} × ${ys.length}년) × 100 · 연령 적합도 ${pct}%`;
     return `#${pos}${DOT}<span title="${esc(tip)}">100곳당 연 <b>${rate}회</b></span>${b.plo !== pos ? `${DOT}<span>전체 ${b.plo}위</span>` : ''}${DOT}<span>소장 ${Number(b.plb).toLocaleString()}곳${b.plx ? '\u00a0<span title="소장 150곳 미만 희귀 도서: 3년 모두 대출이 잡힌 책만 실었습니다">(희귀)</span>' : ''}</span>`;
   }
-  // 연령 적합도를 짧은 말로: 50% 이상은 "3세에 딱 맞음", 그 아래는 숫자
-  function fitWord(pct, ageLabel) {
-    const t = `연령 적합도 ${pct}%`;
-    return pct >= 50 ? `<span title="${t}">${esc(ageLabel)}에 ${centLabel(pct)}</span>` : `<span>${esc(ageLabel)} 적합도 ${pct}%</span>`;
+  // 연령 적합도순은 정렬 기준인 수치를 굵게 표시한다. 첫 화면(BookCard.astro)과 같은 설명을 연다.
+  function fitWord(pct, ageLabel, numeric = false) {
+    const text = numeric ? `연령 적합도 ${pct}%` : window.AgeShelfBiblio.fitLabel(ageLabel, pct);
+    const aria = numeric ? `${text} 설명 보기` : `${text}, 연령 적합도 설명 보기`;
+    return `<button type="button" class="fit-help" data-fit-pct="${pct}" aria-haspopup="dialog" aria-controls="fitDialog" aria-label="${esc(aria)}">${numeric ? `연령 적합도 <b>${pct}%</b>` : esc(text)}</button>`;
   }
   const loansWord = (n, ageLabel) => `<span title="${esc(ageLabel)} 대출 ${Number(n).toLocaleString()}건">${Number(n).toLocaleString()}번 빌림</span>`;
   // 카드 배지: 최대 3개 = 형태 1 + 주제 2 (고른 주제가 먼저). 나이 구간 배지는 2026-12-16 사용자 결정으로 없앰.
@@ -91,21 +91,20 @@
     const max = Math.max(...prof, 1);
     const bars = profAges.map((a, k) => `<i class="${a === age ? 'on' : ''}" style="height:${Math.max(6, Math.round(100 * (prof[k] || 0) / max))}%" title="${a}세 ${prof[k] || 0}%"></i>`).join('');
     const axis = profAges.map((a) => `<span>${a}</span>`).join('');
-    const pct = Math.floor((b.ce ?? 0) * 100);
+    const pct = window.AgeShelfBiblio.fitPercent(b.ce);
     const tp = Array.isArray(b.tp) ? b.tp : topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
     const href = `${base}/b/?isbn=${esc(b.i)}`;
+    const detail = text => `<a href="${href}" tabindex="-1">${text}</a>`;   // 적합도 버튼과 책 링크를 분리한다.
     const line = year   // 연도별 대출순: 그 해 대출 건수와 전년 대비 순위 변동 (어느 해인지는 위의 기간 칩과 목록 위 줄에 있어 줄마다 되풀이하지 않는다)
-      ? `#${rank}${DOT}<span title="${year}년 ${esc(ageLabel)} 대출 ${Number(b.yl).toLocaleString()}건"><b>${Number(b.yl).toLocaleString()}번</b> 빌림</span>${yearChange(b, year, histYears)}${Number(b.yr) === year ? `${DOT}<span class="newbook" title="${year}년에 나온 책이라 그 해 대출이 일부만 잡혔습니다">신간</span>` : ''}`
+      ? detail(`#${rank}${DOT}<span title="${year}년 ${esc(ageLabel)} 대출 ${Number(b.yl).toLocaleString()}건"><b>${Number(b.yl).toLocaleString()}번</b> 빌림</span>${yearChange(b, year, histYears)}${Number(b.yr) === year ? `${DOT}<span class="newbook" title="${year}년에 나온 책이라 그 해 대출이 일부만 잡혔습니다">신간</span>` : ''}`)
       : sortBy === 'perlib' && b.plb   // 도서관당 대출: 소장 도서관 100곳당 연 대출
-      ? perlibLine(b, rank, ageLabel, plYears, pct)
-      : sortBy === 'cent'   // 연령 적합도순: 정렬 기준인 적합도를 굵게
-      ? `#${rank}${DOT}<span>연령 적합도 <b>${pct}%</b></span>${DOT}${loansWord(b.ln, ageLabel)}`
+      ? detail(perlibLine(b, rank, ageLabel, plYears, pct))
       : sortBy === 'popular'   // 인기순(전체 기간): 대출 건수를 굵게
-      ? `#${rank}${DOT}<b>${loansWord(b.ln, ageLabel)}</b>${DOT}${fitWord(pct, ageLabel)}`
-      : `#${rank}${DOT}${fitWord(pct, ageLabel)}${DOT}${loansWord(b.ln, ageLabel)}`;   // 인기·적합도순: 종합 점수 숫자는 카드에 싣지 않는다(상세·/about 에만)
+      ? detail(`#${rank}${DOT}<b>${loansWord(b.ln, ageLabel)}</b>`) + DOT + fitWord(pct, ageLabel)
+      : detail(`#${rank}`) + DOT + fitWord(pct, ageLabel, sortBy === 'cent') + DOT + detail(loansWord(b.ln, ageLabel));
     return `<div class="card${b.rd ? ' isread' : ''}" data-isbn="${esc(b.i)}">
       <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${window.AgeShelfCovers.image(b.i, b.t, b.au, b.cv)}</a>${window.AgeShelfCvActs(b.i, b.t, b.au, b.cv, age, b.rd)}
-      <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div><div class="rank">${line}</div></a>
+      <div class="cbody"><a href="${href}">${window.AgeShelfTitle(b.t)}<div class="meta">${window.AgeShelfByline(b.au, b.pn || b.pu, b.yr)}</div></a><div class="rank">${line}</div>
       ${window.AgeShelfBadges(b.fm, b.pic, tp, topics, active)}
       ${year && b.yh ? yearDots(b, year, histYears, href)
         : `<a class="prof" href="${href}" tabindex="-1" aria-hidden="true"><div class="bars">${bars}</div><div class="axis">${axis}</div></a>`}</div>${groupLinks(b, more)}</div>`;

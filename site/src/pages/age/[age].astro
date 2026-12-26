@@ -12,7 +12,6 @@ const age = Number(Astro.params.age);
 const data = (await import(`../../data/ages/${age}.json`)).default;
 const popularCe: number = data.pop_ce;
 const label = (meta as any).labels?.[String(age)] ?? `${age}세`;
-const centMinPct = Math.round(((meta as any).cent_min ?? 0.3) * 100);
 const facets = data.facets ?? { kdc2: [], form: [], pub: [], flag: [], topic: [] };
 const kdc2Names: Record<string, string> = (meta as any).kdc2_names ?? {};
 const flagTags: string[] = (meta as any).flag_tags ?? [];
@@ -45,7 +44,7 @@ const tabDesc: Record<string, string> = {
 <Base title={`${label} 인기 도서`}>
   <h2>{label}</h2>
   <p class="sub">
-    {label} 아이들이 전국 공공도서관에서 많이 빌린 책입니다. 아래 탭에서 이 나이에 잘 맞는지도 함께 따진 순서 등으로 바꿔 볼 수 있습니다.
+    {label} 아이들이 전국 공공도서관에서 많이 빌린 책입니다. ‘딱 맞음’은 또래 대출 기록을 기준으로 합니다. 카드의 적합도를 누르면 수치와 뜻을 볼 수 있습니다.
     <a class="calc" href={`${base}/about#calc`}>순위 계산 방식 →</a>
   </p>
   {age === 1 && <div class="notice">0세 카드 대출은 생년이 없는 학급·기관 단체대출이 대부분이라 순위에서 제외했습니다. 이 페이지는 1세(12~23개월) 카드 대출을 기준으로 하며, 상위권은 대부분 0세부터 보는 아기 그림책입니다.</div>}
@@ -130,14 +129,39 @@ const tabDesc: Record<string, string> = {
     <span id="moreInfo" class="sub"></span>
   </div>
 
+  <dialog id="fitDialog" aria-labelledby="fitBook fitHeading" aria-describedby="fitMeaning fitLimit">
+    <p id="fitBook"></p>
+    <h3 id="fitHeading">{label} 연령 적합도 <strong id="fitValue"></strong></h3>
+    <p id="fitMeaning">또래의 도서관 대출 기록으로 계산합니다. 이 책을 빌린 아이들의 중심 나이가 {label}에 가깝고, {label}의 대출 비중이 클수록 높습니다.</p>
+    <p id="fitLimit">아이의 읽기 능력이나 책의 난이도는 평가하지 않습니다.</p>
+    <form method="dialog"><button type="submit" autofocus>닫기</button></form>
+  </dialog>
+
   <script is:inline define:vars={{ age, label, profAges, base, kdc1Names, kdc2Names, flagTags, topics, regionNames, nEligible, nIndex, years, yearMin, perlib, tabDesc, popularCe }}>
     const $ = (s) => document.querySelector(s);
+    const fitDialog = $('#fitDialog');
+    let fitTrigger;
+    document.addEventListener('click', (e) => {
+      const button = e.target.closest('.card .fit-help');
+      if (!button) return;
+      fitTrigger = button;
+      $('#fitBook').textContent = button.closest('.card').querySelector('.title').textContent;
+      $('#fitValue').textContent = button.dataset.fitPct + '%';
+      fitDialog.showModal();
+    });
+    fitDialog.addEventListener('close', () => {
+      // 설명을 읽는 중 색인이 도착해 처음 본 카드가 바뀌어도 같은 책으로 돌아간다.
+      const isbn = fitTrigger.closest('.card').dataset.isbn;
+      const target = fitTrigger.getClientRects().length ? fitTrigger : $(`#list .card[data-isbn="${CSS.escape(isbn)}"] .fit-help`);
+      (target?.getClientRects().length ? target : $('.agetabs .on')).focus({ preventScroll: true });
+    });
     const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const PAGE = 100;
     const POP_CE_MIN = 0.2;   // 인기순(전체 기간·연도별)은 필터를 풀어도 연령 적합도 20% 이상만 보여 준다
-    // 연령 적합도 필터의 하한(%). 판정은 카드에 보이는 값(Math.floor(ce × 100))과 같게 해서 칩·카드 표시가 어긋나지 않게 한다
+    // 필터와 정렬 모두 카드에 보이는 정수 백분율을 쓴다.
+    const { fitPercent } = window.AgeShelfBiblio;
     const CE_STEPS = [...document.querySelectorAll('.chip[data-ce]')].map((c) => Number(c.dataset.ce));
-    const ceOK = (b, t) => !t || Math.floor((b.ce ?? 0) * 100) >= t;
+    const ceOK = (b, t) => !t || fitPercent(b.ce) >= t;
     let ceCounts = null;   // 하한 → 지금 탭·다른 필터에서 그 하한을 고르면 남는 권수 (칩 옆 숫자)
     // kg: 분야 대분류(KDC 첫 자리), kdc2: 소분류. 같은 대분류에서 소분류를 고르면 그 소분류만, 아니면 대분류 전체
     // 작가당 1권·시리즈당 1권은 기본으로 켠다 (2026-12-16). 주소: 둘 다 켬 = one 없음(예전 one=a,s 도 같은 뜻), one=a·one=s 하나만, one=none 둘 다 끔
@@ -343,7 +367,7 @@ const tabDesc: Record<string, string> = {
       else {
         rows = rows.filter((b) => b.elig);
         // 연령 적합도순: 카드에 보이는 적합도 %(내림) 기준, 같으면 종합 점수순. 인기·적합도순은 종합 점수순 그대로(고정 순서)
-        if (state.tab === 'cent') rows.sort((x, y) => Math.floor(y.ce * 100) - Math.floor(x.ce * 100) || y.fit - x.fit);
+        if (state.tab === 'cent') rows.sort((x, y) => fitPercent(y.ce) - fitPercent(x.ce) || y.fit - x.fit);
         else rows.sort((x, y) => y.fit - x.fit);
       }
       // 같은 책 다른 판은 늘 한 권, 작가·시리즈는 켰을 때 정렬 순서상 맨 앞 한 권.
@@ -629,6 +653,18 @@ const tabDesc: Record<string, string> = {
 
 <style is:global>
   .calc { color:var(--accent2); white-space:nowrap; }
+  .fit-help { padding:0; min-height:26px; border:0; background:none; color:#2c5b4c; font:inherit; white-space:nowrap; cursor:pointer; }
+  .fit-help::after { content:'?'; display:inline-block; margin-left:3px; width:13px; line-height:13px; border:1px solid; border-radius:50%; font-size:11px; font-weight:600; }
+  .fit-help:hover { text-decoration:underline; }
+  @media (hover:none) { .fit-help { min-height:34px; } }
+  #fitDialog { width:min(380px, calc(100vw - 32px)); border:0; border-radius:12px; padding:20px; background:var(--card); color:var(--fg); font-size:15px; }
+  #fitDialog::backdrop { background:rgba(34,33,31,.45); }
+  #fitDialog p { margin:10px 0; }
+  #fitDialog #fitBook { margin:0; color:var(--muted); font-size:14px; overflow-wrap:anywhere; }
+  #fitDialog h3 { margin:4px 0 12px; font-size:20px; }
+  #fitDialog strong { color:#2c5b4c; }
+  #fitDialog form { text-align:right; margin-top:16px; }
+  #fitDialog button { min-height:44px; padding:0 18px; font:inherit; border-radius:8px; border:1px solid var(--line); color:var(--fg); background:var(--card); cursor:pointer; }
   .tabdesc { margin:-4px 0 12px; font-size:13px; color:var(--muted); }
   #yearBar, #plBar, #grpBar, #listInfo { margin-bottom:12px; }
   .libbar > #libPick { flex:1 0 100%; }
