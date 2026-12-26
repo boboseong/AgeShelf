@@ -75,6 +75,7 @@ const nBooks: number = searchMeta.n;
     let hits = [], kwHits = [], shown = 0, kwShown = 0;
     const cards = new Map();   // 카드 조각 번호 → Promise<{ cv, pf }>
     const t0 = performance.now(); window.__searchTiming = {};
+    const picOnly = $('#picOnly');
     const state = { kdc1: new Set(), form: new Set(), flag: new Set(), topic: new Set() };
     let libOnly = false, libCode, libSet = null, libRequest = 0;
     function syncLib(force = false) {
@@ -154,9 +155,10 @@ const nBooks: number = searchMeta.n;
     }
     function syncChips() {
       document.querySelectorAll('.chip[data-f]').forEach((c) => c.classList.toggle('on', state[c.dataset.f].has(c.dataset.v)));
-      const parts = [];
+      const parts = picOnly.checked ? ['그림책만'] : [];
       state.kdc1.forEach((v) => parts.push(kdc1Names[v] || v)); state.form.forEach((v) => parts.push(v)); state.flag.forEach((v) => parts.push(flagTags[Number(v)] || v)); state.topic.forEach((v) => parts.push(topics[Number(v)] || v));
       $('#filterSummary').textContent = parts.join(', '); $('#filterFoot').hidden = !parts.length;
+      return parts.length > 0;
     }
     // 먼저 보이는 카드와 다음 화면만 준비한다. 스크롤하지 않은 검색 결과는 전송하지 않는다.
     const visible = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
@@ -187,7 +189,7 @@ const nBooks: number = searchMeta.n;
       $('#kwHead').hidden = !kwHits.length || shown < hits.length;
     }
     function passes(b) {
-      return (!$('#picOnly').checked || b.pic) && (!libOnly || libSet?.has(b.isbn))
+      return (!picOnly.checked || b.pic) && (!libOnly || libSet?.has(b.isbn))
         && (!state.kdc1.size || state.kdc1.has((b.k2 || '')[0])) && (!state.form.size || state.form.has(b.fm))
         && (!state.flag.size || [...state.flag].every((f) => ((b.flb || 0) >> Number(f)) & 1))
         && (!state.topic.size || [...state.topic].every((f) => ((b.tpb || 0) >> Number(f)) & 1));
@@ -229,12 +231,11 @@ const nBooks: number = searchMeta.n;
       }, 150);
     }
     function render() {
-      syncChips();
+      const filtering = syncChips();
       const q = norm($('#q').value);
       const params = new URLSearchParams(location.search);
       if (q) params.set('q', $('#q').value); else params.delete('q');
       history.replaceState(null, '', `${location.pathname}${params.toString() ? '?' + params : ''}`);
-      const filtering = state.kdc1.size || state.form.size || state.flag.size || state.topic.size;
       if (!T) {
         if (q || filtering) loadTitle();
         else $('#count').textContent = '';
@@ -254,12 +255,16 @@ const nBooks: number = searchMeta.n;
       if (q && !window.__searchTiming.first) window.__searchTiming.first = Math.round(performance.now() - t0);
     }
     $('#q').addEventListener('input', render);
-    $('#picOnly').addEventListener('change', render);
+    picOnly.addEventListener('change', render);
     $('#moreBtn').addEventListener('click', renderMore);
     document.querySelectorAll('.chip[data-f]').forEach((c) => c.addEventListener('click', () => {
       const s = state[c.dataset.f]; s.has(c.dataset.v) ? s.delete(c.dataset.v) : s.add(c.dataset.v); render();
     }));
-    $('#clearFilters')?.addEventListener('click', () => { state.kdc1.clear(); state.form.clear(); state.flag.clear(); state.topic.clear(); render(); });
+    $('#clearFilters')?.addEventListener('click', () => {
+      picOnly.checked = false;
+      state.kdc1.clear(); state.form.clear(); state.flag.clear(); state.topic.clear();
+      render();
+    });
     (new URLSearchParams(location.search).get('topic') || '').split(',').filter(Boolean).forEach((v) => state.topic.add(v));
     const q0 = new URLSearchParams(location.search).get('q');
     if (q0) { $('#q').value = q0; }
