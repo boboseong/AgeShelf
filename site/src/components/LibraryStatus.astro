@@ -1,0 +1,38 @@
+<p id="libStatus" class="sub" role="status" hidden>
+  <span id="libLoading">도서관 소장 목록을 불러오는 중…</span>
+  <span id="libFailed" hidden>
+    도서관 소장 목록을 불러오지 못했습니다.
+    <button id="libRetry" type="button" class="linkbtn">다시 시도</button>
+    <button id="libFilterOff" type="button" class="linkbtn">소장 필터 끄기</button>
+  </span>
+</p>
+<script is:inline>
+  (() => {
+    const status = document.getElementById('libStatus');
+    const loading = document.getElementById('libLoading');
+    const failed = document.getElementById('libFailed');
+    const off = document.getElementById('libFilterOff');
+    off.addEventListener('click', () => document.getElementById('libOnly').click());
+    // 실패는 null, 조회에 성공했지만 소장 책이 없는 경우는 빈 Set으로 구별한다.
+    let request = 0;
+    window.AgeShelfLoadHoldings = async (code, only) => {
+      const id = ++request;
+      status.hidden = !code;
+      if (!code) return null;
+      loading.hidden = false;
+      failed.hidden = true;
+      off.hidden = !only;
+      try {
+        const held = await window.AgeShelfLib.holdings(window.__base, code);
+        if (id === request) status.hidden = true;
+        return held;
+      } catch {
+        if (id === request) { loading.hidden = true; failed.hidden = false; }
+        return null;
+      }
+    };
+  })();
+</script>
+<style>
+  #libStatus button { white-space:nowrap; margin-left:6px; }
+</style>

@@ -50,3 +50,20 @@ test('목록 링크는 선택한 곳에서 소장이 확인된 책에만 표시�
   assert.doesNotMatch(link('1'), /도서관 ↗/);
   assert.match(link('2'), /도서관 ↗/);
 });
+
+test('소장 조회 실패는 캐시하지 않고 재시도에 성공한 0권 결과는 재사용한다', async () => {
+  const { lib } = setup();
+  let attempts = 0;
+  lib.isbns = async () => {
+    if (++attempts === 1) throw new Error('조회 실패');
+    return new Set();
+  };
+  lib.setOnly(true);
+  await assert.rejects(lib.holdings('', saved.code), /조회 실패/);
+  const retry = lib.holdings('', saved.code);
+  assert.equal((await retry).size, 0);
+  assert.equal(lib.holdings('', saved.code), retry);
+  assert.equal(attempts, 2);
+  assert.equal(lib.only(), true);
+  assert.equal(lib.get().code, saved.code);
+});

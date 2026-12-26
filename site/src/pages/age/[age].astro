@@ -1,6 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 import BookCard from '../../components/BookCard.astro';
+import LibraryStatus from '../../components/LibraryStatus.astro';
 import meta from '../../data/meta.json';
 import { SITE_BASE } from '../../config';
 export async function getStaticPaths() {
@@ -113,7 +114,8 @@ const tabDesc: Record<string, string> = {
     <button class="chip" data-g="set" type="button" title="전집은 한 질에서 가장 앞선 한 권만 보여 줍니다">전집</button>
   </div>}
   <div id="grpBar" class="fchips" hidden></div>
-  <p class="sub" id="listInfo"></p>
+  <LibraryStatus />
+  <p class="sub" id="listInfo" role="status"></p>
   <!-- 읽은 책(PLAN 12): 이 목록에서 숨긴 읽은 책 권수와 '읽은 책 보기' -->
   <p class="readbar" id="readBar" hidden></p>
   <!-- 첫 화면: 인기순(전체 기간, 딱 맞음, 작가·시리즈당 1권) 상위 60권. 색인이 로드되면 같은 순서의 아래 목록으로 바뀐다 -->
@@ -377,7 +379,7 @@ const tabDesc: Record<string, string> = {
       const n = `${current.length.toLocaleString()}권`, how = `<a class="calc" href="${base}/about#lists">읽는 법</a>`;
       if (!current.length) {
         const conds = conditions().length;
-        return '조건에 맞는 책이 없습니다. '
+        return (state.libOnly ? '조건에 맞는 소장 책이 0권입니다. ' : '조건에 맞는 책이 없습니다. ')
           + (conds ? `위 조건을 눌러 하나씩 풀거나 <button class="linkbtn" type="button" data-rm="*">조건 모두 지우기</button>` : '')
           + (state.libOnly ? `${conds ? ' · ' : ''}${clearLibFilter}` : '');
       }
@@ -398,9 +400,9 @@ const tabDesc: Record<string, string> = {
       const showTeaser = !index && state.tab === 'popular' && !state.y && !state.libOnly && !readOn()
         && activeCe() === popularCe && conditions().every(([k]) => k === 'ce');
       $('#teaser').hidden = !showTeaser;
-      $('#listInfo').textContent = showTeaser ? '' : '불러오는 중…';
+      $('#listInfo').textContent = showTeaser || state.libOnly ? '' : '불러오는 중…';
       // 링크만 필요하면 소장 목록을 기다리지 않는다. 필터를 켠 동안은 이전 결과를 소장 책으로 보이지 않게 한다.
-      const held = state.lib ? window.AgeShelfLib.holdings(base, state.lib.code).catch(() => null) : null;
+      const held = window.AgeShelfLoadHoldings(state.lib?.code, state.libOnly);
       if (state.libOnly) {
         $('#list').hidden = $('#more').hidden = $('#readBar').hidden = true;
       }
@@ -408,10 +410,7 @@ const tabDesc: Record<string, string> = {
       try { [libSet] = await Promise.all([state.libOnly ? held : null, loadIndex(), loadYear(), loadPerlib()]); }
       catch (e) { if (id === renderId) $('#listInfo').textContent = '목록 데이터를 불러오지 못했습니다. 새로고침(Ctrl+F5) 해 주세요.'; console.error(e); return; }
       if (id !== renderId) return;
-      if (state.libOnly && !libSet) {
-        $('#listInfo').innerHTML = `도서관 소장 목록을 불러오지 못했습니다. ${clearLibFilter}`;
-        return;
-      }
+      if (state.libOnly && !libSet) return;
       $('#list').hidden = $('#more').hidden = false;
       const year = state.tab === 'popular' ? state.y : 0;
       const rating = $('.card.rating')?.dataset.isbn;   // 첫 화면 카드에서 별점을 고르는 중에 목록이 도착해 카드가 바뀌면, 같은 책에서 이어 고르게 한다
@@ -453,6 +452,7 @@ const tabDesc: Record<string, string> = {
       render();
     }
     $('#libOnly')?.addEventListener('change', (e) => setLibOnly(e.target.checked));
+    $('#libRetry').addEventListener('click', render);
     window.AgeShelfLib.watch(() => {
       const lib = window.AgeShelfLib.get(), only = window.AgeShelfLib.only();
       if (lib?.code === state.lib?.code && lib?.name === state.lib?.name && only === state.libOnly) { syncLibBar(); return; }

@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import LibraryStatus from '../components/LibraryStatus.astro';
 import meta from '../data/meta.json';
 import searchMeta from '../data/search_meta.json';
 import { SITE_BASE } from '../config';
@@ -42,7 +43,8 @@ const nBooks: number = searchMeta.n;
     </div>
     <div class="ffoot" id="filterFoot" hidden><button class="linkbtn" type="button" id="clearFilters">필터 지우기</button></div>
   </details>
-  <p class="sub" id="count">불러오는 중…</p>
+  <LibraryStatus />
+  <p class="sub" id="count" role="status">불러오는 중…</p>
   <div id="out" class="grid"></div>
   <div id="kwHead" class="kwhead" hidden></div>
   <div id="kwOut" class="grid"></div>
@@ -69,29 +71,27 @@ const nBooks: number = searchMeta.n;
     let T = null;          // 제목 색인 (열 묶음) + 행 객체 rows
     let rows = [];         // 원본의 행 번호가 카드와 키워드 위치를 연결한다.
     let findKeywords, kwRows = null, kwQuery = '', kwFailed = false, kwTimer, request = 0;
-    let loading = false, libFailed = false;
+    let loading = false;
     let hits = [], kwHits = [], shown = 0, kwShown = 0;
     const cards = new Map();   // 카드 조각 번호 → Promise<{ cv, pf }>
     const t0 = performance.now(); window.__searchTiming = {};
     const state = { kdc1: new Set(), form: new Set(), flag: new Set(), topic: new Set() };
     let libOnly = false, libCode, libSet = null, libRequest = 0;
-    function syncLib() {
+    function syncLib(force = false) {
       const lib = window.AgeShelfLib.get(), only = window.AgeShelfLib.only();
       $('#libBar').hidden = !lib;
       $('#libName').textContent = lib?.name || '';
       $('#libOnly').checked = only;
-      if (libCode === lib?.code && libOnly === only) return;
+      if (!force && libCode === lib?.code && libOnly === only) return;
       const id = ++libRequest;
       libCode = lib?.code; libOnly = only;
-      libSet = null; libFailed = false;
+      libSet = null;
       render();
-      if (!libOnly) return;
-      window.AgeShelfLib.holdings(base, lib.code).then((s) => {
-        if (id === libRequest) { libSet = s; render(); }
-      }).catch(() => {
-        if (id === libRequest) { libFailed = true; render(); }
+      window.AgeShelfLoadHoldings(libOnly ? libCode : null, libOnly).then((s) => {
+        if (id === libRequest && s) { libSet = s; render(); }
       });
     }
+    $('#libRetry').addEventListener('click', () => syncLib(true));
     $('#libOnly').addEventListener('change', (e) => { window.AgeShelfLib.setOnly(e.target.checked); syncLib(); });
     $('#libOff').addEventListener('click', () => { window.AgeShelfLib.set(null); syncLib(); });
     window.AgeShelfLib.watch(syncLib);
@@ -194,9 +194,10 @@ const nBooks: number = searchMeta.n;
     }
     function countLine(q) {
       const n = hits.length, k = kwHits.length;
-      if (libFailed) { $('#count').textContent = '도서관 소장 목록을 불러오지 못했습니다. ‘소장 책만 보기’를 끄면 전체에서 찾을 수 있습니다.'; return; }
-      const wait = libOnly && !libSet ? '불러오는 중…' : q && !kwRows ? (kwFailed ? '내용 검색을 불러오지 못했습니다.' : '내용에서 더 찾는 중…') : '';
-      $('#count').textContent = [n ? `${n.toLocaleString()}권` : '', wait || (n && k ? `내용에서 ${k.toLocaleString()}권 더` : '')].filter(Boolean).join(' · ') || (k ? '' : '맞는 책이 없습니다.');
+      if (libOnly && !libSet) { $('#count').textContent = ''; return; }
+      const wait = q && !kwRows ? (kwFailed ? '내용 검색을 불러오지 못했습니다.' : '내용에서 더 찾는 중…') : '';
+      const empty = libOnly ? '조건에 맞는 소장 책이 0권입니다.' : '맞는 책이 없습니다.';
+      $('#count').textContent = [n ? `${n.toLocaleString()}권` : '', wait || (n && k ? `내용에서 ${k.toLocaleString()}권 더` : '')].filter(Boolean).join(' · ') || (k ? '' : empty);
     }
     // 내용으로만 맞은 책: 제목·저자·출판사에는 없고 책소개 키워드에 검색어가 있는 책 (대출 많은 순)
     function kwMatch(q) {
@@ -294,7 +295,6 @@ const nBooks: number = searchMeta.n;
         console.error(e);
       } finally { loading = false; }
     }
-    syncLib();
-    render();
+    syncLib(true);
   </script>
 </Base>
