@@ -2,6 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import BookCard from '../../components/BookCard.astro';
 import LibraryStatus from '../../components/LibraryStatus.astro';
+import LibraryLookup from '../../components/LibraryLookup.astro';
 import meta from '../../data/meta.json';
 import { SITE_BASE } from '../../config';
 export async function getStaticPaths() {
@@ -56,6 +57,7 @@ const tabDesc: Record<string, string> = {
     <button type="button" class="linkbtn" id="libNear" aria-expanded="false" aria-controls="libPick" title="가까운 도서관을 거리순으로 봅니다">내 주변</button>
     <span id="libPick" hidden>
       <span id="libNearStatus" role="status"></span>
+      <LibraryLookup id="libQuery" />
       <select id="libRegion" class="fsel" aria-label="지역"><option value="">지역 선택</option>{holdRegions.map((r) => <option value={r}>{regionNames[r] ?? r}</option>)}</select>
       <select id="libSelect" class="fsel" aria-label="도서관" disabled><option value="">도서관 선택</option></select>
     </span>
@@ -431,6 +433,8 @@ const tabDesc: Record<string, string> = {
     function showPicker(mode, message = '') {
       const pk = $('#libPick'); if (!pk) return;
       pk.hidden = !mode;
+      $('#libQuery').dispatchEvent(new Event('ageshelf:reset'));
+      $('#libQuery').parentElement.hidden = mode === 'near';
       $('#libNearStatus').textContent = message;
       $('#libOpen').setAttribute('aria-expanded', String(mode === 'region'));
       $('#libChange').setAttribute('aria-expanded', String(mode === 'region'));
@@ -497,6 +501,10 @@ const tabDesc: Record<string, string> = {
     $('#libOpen')?.addEventListener('click', toggleRegion);
     $('#libChange')?.addEventListener('click', toggleRegion);
     $('#libRegion')?.addEventListener('change', (e) => { fillLibs(e.target.value); });
+    $('#libQuery')?.addEventListener('ageshelf:pick', ({ detail: lib }) => {
+      selectLib(lib.code, lib.name, lib.region);
+      $('#libChange').focus();
+    });
     $('#libSelect')?.addEventListener('change', (e) => {
       if (!e.target.value) return;
       const { name, region } = e.target.selectedOptions[0].dataset;

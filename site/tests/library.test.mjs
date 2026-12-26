@@ -67,3 +67,22 @@ test('소장 조회 실패는 캐시하지 않고 재시도에 성공한 0권 �
   assert.equal(lib.only(), true);
   assert.equal(lib.get().code, saved.code);
 });
+
+test('도서관 이름·주소·시도 약칭의 모든 검색어를 찾고 소장 목록과 거리순을 유지한다', () => {
+  const { lib } = setup();
+  const regions = { 11: '서울', 37: '경북' };
+  const near = [
+    { name: '어린이 도서관', addr: '서울특별시 종로구 사직로', region: '11' },
+    { name: '도서관', addr: '경상북도 울진군 온정면', region: '37' },
+    { name: '삼청동 작은도서관', addr: '서울특별시 종로구', region: '11' },
+    { name: 'ABC 자료실', region: '11' },
+  ];
+  const find = q => lib.filterLibraries(near, q, regions);
+  assert.deepEqual(find('  어린이도서관 '), [near[0]]);
+  assert.deepEqual(find('종로구 서울'), [near[0], near[2]]);
+  assert.deepEqual(find('삼청동'), [near[2]]);
+  assert.deepEqual(find('경북 온정면'), [near[1]]);
+  assert.deepEqual(find('서울 abc'), [near[3]]);
+  assert.deepEqual(find('서울 울진군'), []);
+  assert.equal(find('   '), near);
+});

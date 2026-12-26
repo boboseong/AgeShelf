@@ -198,6 +198,15 @@
       const f = j.fields; window.__libsDir = { regions: j.regions, libs: j.libs.map((row) => Object.fromEntries(f.map((k, i) => [k, row[i]]))) };
       return window.__libsDir;
     },
+    // 공개된 이름·주소·시도명에서만 찾는다. 상세 화면에서 가까운 순을 유지하려고 순서를 바꾸지 않는다.
+    filterLibraries(libs, query, regionNames) {
+      const words = query.trim().toLowerCase().split(/\s+/);
+      if (!words[0]) return libs;
+      return libs.filter(lib => {
+        const key = [lib.name, lib.addr, regionNames[lib.region]].map(s => (s || '').toLowerCase().replace(/\s+/g, '')).join(' ');
+        return words.every(word => key.includes(word));
+      });
+    },
     dist(lat1, lon1, lat2, lon2) {   // km
       const R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
       const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;

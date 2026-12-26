@@ -1,0 +1,92 @@
+---
+import meta from '../data/meta.json';
+const { id } = Astro.props;
+const regionNames = (meta as any).region_names ?? {};
+---
+<span class="lookup">
+  <input id={id} type="search" role="combobox" aria-label="전국 도서관 이름·시군구·동네 검색"
+    aria-expanded="false" aria-autocomplete="list" aria-controls={id + 'Results'} autocomplete="off"
+    placeholder="전국 도서관 이름·시군구·동네 검색" />
+  <span role="status" class="message"></span>
+  <span id={id + 'Results'} role="listbox" aria-label="도서관 검색 결과" hidden></span>
+</span>
+<script is:inline define:vars={{ id, regionNames }}>
+  (() => {
+    const field = document.getElementById(id), box = document.getElementById(id + 'Results');
+    const message = field.parentElement.querySelector('.message');
+    const L = window.AgeShelfLib, limit = 15;
+    let request = 0, choices = [], active = -1, directory;
+    function clear() {
+      request++;
+      choices = []; active = -1;
+      field.removeAttribute('aria-activedescendant');
+      field.setAttribute('aria-expanded', 'false');
+      box.hidden = true; box.replaceChildren();
+      message.textContent = '';
+    }
+    function reset() { field.value = ''; clear(); }
+    field.addEventListener('ageshelf:reset', reset);
+    field.addEventListener('input', async () => {
+      clear();
+      const query = field.value.trim(), token = request;
+      if (!query) return;
+      message.textContent = '도서관을 찾는 중…';
+      let dir;
+      try { dir = await (directory ??= L.directory()); }
+      catch {
+        directory = null;
+        if (token === request) message.textContent = '도서관 목록을 불러오지 못했어요. 다시 입력해 주세요.';
+        return;
+      }
+      if (token !== request) return;
+      const matches = L.filterLibraries(dir.libs, query, regionNames).filter(lib => lib.n > 0);
+      if (!matches.length) { message.textContent = '이름이나 주소가 일치하는 도서관이 없어요.'; return; }
+      choices = matches.slice(0, limit);
+      message.textContent = matches.length > limit ? `${matches.length}곳 중 ${limit}곳 표시 · 이름이나 지역을 더 입력해 주세요.` : `${matches.length}곳 중 저장할 도서관을 골라 주세요.`;
+      choices.forEach((lib, i) => {
+        const option = document.createElement('span');
+        option.id = id + 'Option' + i; option.setAttribute('role', 'option');
+        option.dataset.index = i;
+        const name = document.createElement('b');
+        name.textContent = lib.name;
+        option.append(name, lib.addr || regionNames[lib.region] || '');
+        box.appendChild(option);
+      });
+      field.setAttribute('aria-expanded', 'true');
+      box.hidden = false; box.scrollTop = 0;
+    });
+    function choose(index) {
+      const lib = choices[index]; if (!lib) return;
+      reset();
+      field.dispatchEvent(new CustomEvent('ageshelf:pick', { detail: { code: lib.code, name: lib.name, region: lib.region } }));
+    }
+    box.addEventListener('click', e => {
+      const option = e.target.closest('[role="option"]');
+      if (option) choose(Number(option.dataset.index));
+    });
+    field.addEventListener('keydown', e => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') { e.preventDefault(); reset(); return; }
+      if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(active); return; }
+      if (!choices.length || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      if (active >= 0) box.children[active].removeAttribute('aria-selected');
+      const last = choices.length - 1;
+      active = e.key === 'ArrowDown' ? (active === last ? 0 : active + 1) : (active <= 0 ? last : active - 1);
+      const option = box.children[active];
+      option.setAttribute('aria-selected', 'true');
+      field.setAttribute('aria-activedescendant', option.id);
+      option.scrollIntoView({ block: 'nearest' });
+    });
+  })();
+</script>
+<style>
+  .lookup { flex:1 0 100%; min-width:0; display:grid; gap:5px; }
+  input { width:100%; min-width:0; height:42px; padding:0 10px; font-size:16px; color:var(--fg); background:white; border:1px solid var(--line); border-radius:8px; }
+  .message { color:var(--muted); font-size:13px; }
+  .message:empty { display:none; }
+  [role=listbox] { border:1px solid var(--line); border-radius:8px; max-height:min(32vh,260px); overflow:auto; overscroll-behavior:contain; background:white; }
+  .lookup :global([role=option]) { display:block; padding:9px 12px; cursor:pointer; font-size:13px; color:var(--muted); }
+  .lookup :global([role=option] b) { display:block; font-size:14px; color:var(--fg); }
+  .lookup :global([role=option]:is(:hover,[aria-selected=true])) { background:#e6f1ec; }
+</style>

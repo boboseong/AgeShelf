@@ -60,6 +60,7 @@ const topics: string[] = (meta as any).topics ?? [];
     /* 소장 도서관 */
     .bd-hhead { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
     .bd-hhead .sub, .hreg .sub { margin:0; font-size:13px; font-weight:400; }
+    #holdQuery { width:100%; min-width:0; height:42px; padding:0 10px; margin:6px 0 10px; font-size:16px; color:var(--fg); background:white; border:1px solid var(--line); border-radius:8px; }
     .hreg { margin:2px 0; font-size:14px; }
     .hreg summary { cursor:pointer; padding:4px 0; }
     .hreg .badges { margin:2px 0 8px; }
@@ -231,6 +232,7 @@ const topics: string[] = (meta as any).topics ?? [];
       </section>
       <section id="holdings" class="bd-card bd-hold">
         <div class="bd-hhead"><h3>소장 도서관 <span id="holdCount" class="sub"></span></h3><button class="chip" id="holdNear" type="button" title="내 위치에서 가까운 도서관부터" hidden>가까운 순</button></div>
+        <input type="search" id="holdQuery" aria-label="소장 도서관 이름·시군구·동네 검색" aria-controls="holdList" autocomplete="off" placeholder="소장 도서관 이름·시군구·동네 검색" hidden />
         <div id="holdList"><p class="bd-note" style="margin:0">불러오는 중…</p></div>
         <p class="bd-note" id="holdNote" hidden>정보나루 수집 시점 자료라 실제 소장과 다를 수 있습니다. ↗는 이 책 검색 결과로, 나머지는 제목을 복사하고 도서관 페이지를 엽니다.</p>
       </section>
@@ -303,23 +305,35 @@ const topics: string[] = (meta as any).topics ?? [];
       const dir = await window.AgeShelfLib.directory(base); const set = new Set(codes);
       // 기본 순서: 시도 코드순(서울·부산·대구…), 그 안은 이름순
       let libs = dir.libs.filter((l) => set.has(l.code)).sort((a, b) => String(a.region).localeCompare(String(b.region)) || a.name.localeCompare(b.name, 'ko'));
-      document.getElementById('holdCount').textContent = `${libs.length.toLocaleString()}곳`;
+      const query = document.getElementById('holdQuery'); query.hidden = false;
+      const count = document.getElementById('holdCount'); count.setAttribute('role', 'status');
       document.getElementById('holdNote').hidden = false;
       const near = document.getElementById('holdNear'); near.hidden = false;
       const mine = window.AgeShelfLib.get();
       const draw = (sorted, withDist) => {
+        const term = query.value.trim();
+        const matches = window.AgeShelfLib.filterLibraries(sorted, term, regionNames);
+        count.textContent = (term ? `${matches.length.toLocaleString()}곳 / ` : '') + `${sorted.length.toLocaleString()}곳`;
+        if (!matches.length) { listEl.textContent = '이름이나 주소가 일치하는 소장 도서관이 없어요.'; return; }
         // 시도 코드('11','21'…)는 숫자 모양이라 일반 객체는 키를 숫자순으로 다시 늘어놓는다 → Map 으로 넣은 순서(가까운 순)를 지킨다
-        const byRegion = new Map(); sorted.forEach((l) => { if (!byRegion.has(l.region)) byRegion.set(l.region, []); byRegion.get(l.region).push(l); });
+        const byRegion = new Map(); matches.forEach((l) => { if (!byRegion.has(l.region)) byRegion.set(l.region, []); byRegion.get(l.region).push(l); });
         // 시도별로 접어 두고, 고른 도서관이 있는 시도(가까운 순이면 가장 가까운 시도, 시도가 하나면 그 시도)만 펼친다
         const regs = [...byRegion.keys()];
         const openR = withDist ? regs[0] : regs.length === 1 ? regs[0] : (mine ? (libs.find((l) => l.code === mine.code)?.region ?? '') : '');
         listEl.innerHTML = [...byRegion.entries()].map(([r, ls]) => `
-          <details class="hreg"${r === openR ? ' open' : ''}><summary><b>${esc(regionNames[r] || r)}</b> <span class="sub">${ls.length}곳</span></summary>
+          <details class="hreg"${term || r === openR ? ' open' : ''}><summary><b>${esc(regionNames[r] || r)}</b> <span class="sub">${ls.length}곳</span></summary>
           <div class="badges">${ls.map((l) => { const k = window.AgeShelfLib.link(l, b.isbn13, b.title); return `<a class="badge${mine && mine.code === l.code ? ' mine' : ''}" href="${k.href ? esc(k.href) : '#'}" ${k.href ? 'target="_blank" rel="noopener"' : ''} data-copy="${k.direct || !k.href ? '' : '1'}" ${k.post ? `data-post="${esc(k.post)}"` : ''} title="${esc(l.addr)}${l.hours ? ' · ' + esc(l.hours) : ''}${k.direct ? ' · 이 책 검색 결과로 이동' : k.href ? ' · 제목을 복사하고 도서관 페이지를 엽니다' : ''}">${esc(l.name)}${k.direct ? ' <span style="opacity:.6">↗</span>' : ''}${withDist && l.d != null ? ` · ${l.d.toFixed(1)}km` : ''}</a>`; }).join('')}</div></details>`).join('');
         listEl.querySelectorAll('a[data-copy="1"]').forEach((a) => a.addEventListener('click', () => window.AgeShelfLib.copyTitle(b.title)));
         listEl.querySelectorAll('a[data-post]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.AgeShelfLib.submitPost(a.dataset.post, b.isbn13, b.title); }));
       };
       draw(libs, false);
+      query.addEventListener('input', () => draw(libs, near.classList.contains('on')));
+      query.addEventListener('keydown', e => {
+        if (!e.isComposing && e.key === 'ArrowDown' && query.value.trim()) {
+          e.preventDefault();
+          listEl.querySelector('details[open] a')?.focus();
+        }
+      });
       if (location.hash === '#holdings') document.getElementById('holdings').scrollIntoView({ block: 'center' });   // 빌릴 책에서 '다른 도서관 보기'로 왔을 때
       near.addEventListener('click', () => {
         if (!navigator.geolocation) return alert('이 브라우저는 위치를 지원하지 않습니다.');

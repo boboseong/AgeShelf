@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import ReadImport from '../components/ReadImport.astro';
+import LibraryLookup from '../components/LibraryLookup.astro';
 import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
 // 내 책 (PLAN 12, 이름은 PLAN 15): 읽었다고 표시하고 별점을 준 책 모아 보기. 기록은 브라우저(localStorage, card.js AgeShelfRead)에만 있어
@@ -37,6 +38,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       <span id="wtLibOn"><span>우리 도서관: <b id="wtLibName"></b></span><button type="button" class="linkbtn" id="wtChange">바꾸기</button></span>
       <span id="wtLibNone">도서관을 고르면 그곳에 있는 책부터 보여 드려요 <button type="button" class="linkbtn" id="wtOpen">도서관 고르기</button></span>
       <span id="wtPick" hidden>
+        <LibraryLookup id="wtQuery" />
         <select id="wtRegion" class="fsel" aria-label="지역"><option value="">지역 선택</option>{holdRegions.map((r) => <option value={r}>{regionNames[r] ?? r}</option>)}</select>
         <select id="wtSelect" class="fsel" aria-label="도서관" disabled><option value="">도서관 선택</option></select>
       </span>
@@ -147,6 +149,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     // ── 빌릴 책 (PLAN 14) ── 고른 도서관(나이별 목록과 같은 ageshelf.lib) 한 곳을 기준으로 있는 책을 먼저 보여 준다
     const W = window.AgeShelfWant, L = window.AgeShelfLib;
     let heldCode = '', held = null;   // 고른 도서관의 소장 ISBN
+    let wantRequest = 0, wantLib;
     function wantCard([isbn, x], mode) {
       const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
       const cv = window.AgeShelfCovers.image(isbn, x.t, x.by, x.cv);
@@ -159,18 +162,22 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       </div>`;
     }
     async function renderWant() {
+      const id = ++wantRequest;
       const all = Object.entries(W.all()).sort((a, b) => b[1].at - a[1].at), lib = L.get();
+      wantLib = lib;
       $('#kWantN').textContent = all.length ? all.length.toLocaleString() : '';
       $('#wtEmpty').hidden = all.length > 0; $('#wtLib').hidden = !all.length;
       $('#wtLibOn').hidden = !lib; $('#wtLibNone').hidden = !!lib;
-      if (lib) $('#wtLibName').textContent = lib.name;
+      $('#wtLibName').textContent = lib?.name || '';
       if (!all.length) { $('#wtList').innerHTML = ''; return; }
       if (lib && heldCode !== lib.code) {
+        // 새 도서관 확인 전에는 이전 도서관의 분류와 검색 버튼을 남기지 않는다.
+        drawWant(all, null);
         const code = lib.code;
-        let s = null; try { s = await L.isbns(base, code); } catch (e) {}
-        if (L.get()?.code !== code) return;   // 받는 사이 도서관을 바꿨으면 나중 것이 그린다
+        const s = await L.holdings(base, code).catch(() => null);
+        if (id !== wantRequest || L.get()?.code !== code) return;
         heldCode = s ? code : ''; held = s;
-        return s ? renderWant() : drawWant(all, null);
+        if (!s) return;
       }
       drawWant(all, lib ? held : null);
     }
@@ -184,26 +191,39 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     $('#wtList').addEventListener('click', (e) => {
       const c = e.target.closest('.card'); if (!c) return;
       const isbn = c.dataset.isbn, x = W.get(isbn); if (!x) return;
-      if (e.target.closest('[data-find]')) L.search(isbn, x.t);
+      if (e.target.closest('[data-find]')) {
+        if (heldCode === L.get()?.code && held?.has(isbn)) L.search(isbn, x.t);
+        else renderWant();
+      }
     });
     async function fillWantLibs(region, code) {
       const sel = $('#wtSelect'); sel.disabled = true; sel.innerHTML = '<option value="">불러오는 중…</option>';
       try {
         const libs = (await L.directory(base)).libs.filter((l) => l.region === region && l.n > 0).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+        if ($('#wtPick').hidden || $('#wtRegion').value !== region) return;
         sel.innerHTML = '<option value="">도서관 선택</option>' + libs.map((l) => `<option value="${esc(l.code)}">${esc(l.name)}</option>`).join('');
         sel.disabled = false; if (code) sel.value = code;
       } catch (e) { sel.innerHTML = '<option value="">도서관 목록을 불러오지 못했어요</option>'; }
     }
     const togglePick = () => {
       const p = $('#wtPick'), lib = L.get(); p.hidden = !p.hidden;
+      $('#wtQuery').dispatchEvent(new Event('ageshelf:reset'));
       if (!p.hidden && lib) { $('#wtRegion').value = lib.region || ''; fillWantLibs(lib.region, lib.code); }
     };
     $('#wtChange').addEventListener('click', togglePick); $('#wtOpen').addEventListener('click', togglePick);
-    $('#wtRegion').addEventListener('change', (e) => fillWantLibs(e.target.value));
+    $('#wtRegion').addEventListener('change', (e) => {
+      $('#wtQuery').dispatchEvent(new Event('ageshelf:reset'));
+      fillWantLibs(e.target.value);
+    });
+    function selectWantLib(lib) {
+      L.set(lib);
+      $('#wtPick').hidden = true; renderWant();
+      $('#wtChange').focus();
+    }
+    $('#wtQuery').addEventListener('ageshelf:pick', e => selectWantLib(e.detail));
     $('#wtSelect').addEventListener('change', (e) => {
       if (!e.target.value) return;
-      L.set({ code: e.target.value, name: e.target.selectedOptions[0].textContent, region: $('#wtRegion').value });
-      $('#wtPick').hidden = true; renderWant();
+      selectWantLib({ code: e.target.value, name: e.target.selectedOptions[0].textContent, region: $('#wtRegion').value });
     });
     // 도서관에서 휴대폰으로 바로 이어 보게, 마지막에 보던 쪽을 기억한다 (주소 #want 로도 연다)
     function showKind(k) {
@@ -216,6 +236,16 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     const paintReadN = () => { const n = R.count(); $('#kReadN').textContent = n ? n.toLocaleString() : ''; };
     document.addEventListener('ageshelf:read', paintReadN); paintReadN();
     document.addEventListener('ageshelf:want', renderWant); renderWant();
+    L.watch(() => {
+      const lib = L.get();
+      if (wantLib?.code === lib?.code && wantLib?.name === lib?.name) return;
+      $('#wtPick').hidden = true;
+      $('#wtQuery').dispatchEvent(new Event('ageshelf:reset'));
+      $('#wtRegion').value = $('#wtSelect').value = '';
+      $('#wtSelect').disabled = true;
+      if (lib) L.directory(base).catch(() => {});
+      renderWant();
+    });
     let last = ''; try { last = localStorage.getItem('ageshelf.shelf.tab') || ''; } catch (e) {}
     showKind(location.hash === '#want' || last === 'want' ? 'want' : 'read');
     if (L.get()) L.directory(base).catch(() => {});   // '도서관에서 찾기'를 누르는 순간 새 탭이 막히지 않게 미리 받아 둔다
