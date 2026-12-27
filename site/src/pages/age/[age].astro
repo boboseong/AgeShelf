@@ -541,6 +541,15 @@ const tabDesc: Record<string, string> = {
       if (saved !== undefined) restore(saved);
       return true;
     }
+    // 첫 화면 카드의 순서가 달라져도 같은 책의 같은 동작으로만 돌아간다.
+    function focusListControl(from, isbn) {
+      const card = isbn && $(`#list > .card[data-isbn="${CSS.escape(isbn)}"]`);
+      const kind = ['.fit-help', '[data-read]', '[data-want]', '.cbody > a', '.rank > a', '.cv', '.prof',
+        '.badge[data-f]', '.grp-more', '.act', '.star', '.rd-x', '.rd-rm'].find(s => from.matches(s));
+      const candidates = card && kind ? card.querySelectorAll(kind) : [];
+      const target = [...candidates].find(el => ['act', 'f', 'g', 'v', 'star'].every(k => el.dataset[k] === from.dataset[k]));
+      (target?.getClientRects().length && !target.disabled ? target : $('.agetabs .on')).focus({ preventScroll: true });
+    }
     function paintResults() {
       const list = $('#list'), rating = $('.card.rating')?.dataset.isbn;
       const previous = current, oldMore = more;
@@ -550,12 +559,17 @@ const tabDesc: Record<string, string> = {
       document.querySelectorAll('.chip[data-ce] small').forEach((el) => { el.textContent = ceCounts ? ceCounts.get(Number(el.parentElement.dataset.ce)).toLocaleString() : ''; });
       $('#listInfo').innerHTML = infoLine(state.tab === 'popular' ? state.y : 0);
       list.toggleAttribute('data-hide-read', !showRead);   // 숨기는 목록이면 별점을 준 카드가 바로 사라진다(card.js)
+      const focused = $('#teaser :focus');
+      const focusedIsbn = focused?.closest('.card')?.dataset.isbn;
+      const outside = !focused && rating && $('#teaser .card.rating') && document.activeElement;
       $('#teaser').hidden = true;
       list.hidden = $('#more').hidden = false;
       paintOneBar();
       paintReadBar();
       // 첫 화면이나 교체된 대표에서 별점을 고르던 중이면 같은 책에서 이어 고른다.
       if (rating && !$('#list > .card.rating')) $(`#list > .card[data-isbn="${CSS.escape(rating)}"] .rd[data-read]`)?.click();
+      if (focused) focusListControl(focused, focusedIsbn);
+      else if (outside && document.activeElement !== outside) outside.focus({ preventScroll: true });
     }
     function refreshCards(previous, oldMore) {
       const list = $('#list'), visible = current.slice(0, limit);
