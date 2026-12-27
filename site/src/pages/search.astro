@@ -454,6 +454,12 @@ const nBooks: number = searchMeta.n;
       picOnly.checked = false;
       state.kdc1.clear(); state.form.clear(); state.flag.clear(); state.topic.clear();
       changed();
+      const summary = $('#filters summary');
+      summary.focus({ preventScroll: true });
+      // 긴 필터에서 요약이 가려졌을 때만 초점 테두리(4px)까지 보이는 가까운 경계로 옮긴다.
+      const rect = summary.getBoundingClientRect(), edge = $('header').getBoundingClientRect().bottom;
+      if (rect.top < edge) scrollBy(0, Math.floor(rect.top - edge) - 4);
+      else if (rect.bottom > innerHeight) scrollBy(0, Math.ceil(rect.bottom - innerHeight) + 4);
     });
     if (!restoring) $('#q').focus({ preventScroll: true });
     async function getJSON(name, options) {

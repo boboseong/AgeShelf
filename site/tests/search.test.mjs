@@ -285,3 +285,37 @@ test('모듈이 먼저 실패하면 전송 중인 제목 색인을 중단한 뒤
   assert.deepEqual(events, ['fetch', 'abort', 'fetch']);
   assert.equal(cards().length, 60);
 });
+
+test('필터 지우기는 스크롤 없이 요약으로 초점을 돌리고 검색어와 소장 필터를 유지한다', async () => {
+  const held = new Set(ids.slice(0, 3));
+  const { ctx, node, cards, location } = await search('/search/?q=엄마&pic=1', held, null, { ...title, x: [1] });
+  node('#filters').open = true;
+  assert.equal(node('#filterFoot').hidden, false);
+  assert.equal(cards().length, 1);
+  node('#clearFilters').focus();
+  node('#clearFilters').dispatchEvent(new Event('click'));
+  assert.equal(node('#filterFoot').hidden, true);
+  assert.equal(ctx.document.activeElement, node('#filters summary'));
+  assert.equal(node('#filters summary').preventScroll, true);
+  assert.equal(node('#filters').open, true);
+  assert.equal(node('#q').value, '엄마');
+  assert.equal(node('#libOnly').checked, true);
+  assert.equal(decodeURIComponent(location.search), '?q=엄마');
+  assert.deepEqual(cards().map(c => c.dataset.isbn), [...held]);
+});
+
+test('필터 요약이 고정 머리글 뒤나 화면 밖에 있을 때만 초점 테두리까지 보이도록 이동한다', async () => {
+  for (const top of [-367, -129, 8.6, 261, 790]) {
+    const { ctx, node } = await search('/search/?pic=1');
+    const summary = node('#filters summary');
+    node('#filters').open = true;
+    ctx.scrollY = 600;
+    summary.getBoundingClientRect = () => ({ top: top + 600 - ctx.scrollY, bottom: top + 633 - ctx.scrollY });
+    node('#clearFilters').dispatchEvent(new Event('click'));
+    const rect = summary.getBoundingClientRect(), edge = node('header').getBoundingClientRect().bottom;
+    assert.equal(ctx.document.activeElement, summary);
+    if (top < edge) assert.ok(rect.top >= edge + 4 && rect.top < edge + 5);
+    else if (top + 33 > ctx.innerHeight) assert.equal(rect.bottom, ctx.innerHeight - 4);
+    else assert.equal(ctx.scrollY, 600);
+  }
+});
