@@ -379,6 +379,10 @@ const tabDesc: Record<string, string> = {
         if (j.year != null && j.year !== y) throw new Error('목록 연도 불일치');
         checkYears(j.hy);
         checkRanks(j.rows, 2);
+        if (j.hy.length !== years.length || j.hy.some((year, i) => year !== years[years.length - 1 - i])) throw new Error('순위 이력 연도 불일치');
+        // 순위 이력이 없는 두 칸짜리 행도 목록에 남지만 n에는 포함되지 않는다.
+        if (j.rows.some(r => r.length !== 2 && r.length !== 2 + j.hy.length) ||
+            j.rows.filter(r => r.length > 2).length !== j.n) throw new Error('연도별 순위 행 오류');
         return { hy: j.hy, m: new Map(j.rows.map((r, k) => [r[0], [r[1], k, r.length > 2 ? r.slice(2) : null]])) };
       });
     }
