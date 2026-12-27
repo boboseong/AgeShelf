@@ -83,6 +83,44 @@ for (const [file, query] of [['index', ''], ['year', '?y=2025'], ['perlib', '?ta
   });
 }
 
+test('소장 필터를 끈 목록은 링크 조회가 다시 실패하거나 성공해도 펼친 카드와 위치를 유지한다', async () => {
+  const { ctx, window, node, click, scrolls } = await setup(null, '?ce=0&one=none');
+  const calls = [];
+  window.AgeShelfLib.get = () => ({ code: '111456', name: '우리 도서관' });
+  window.AgeShelfLoadHoldings = async (code, only) => {
+    calls.push([code, only]);
+    return calls.length < 3 ? null : new Set(['1']);
+  };
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ageshelf.lib' }));
+  await click('#moreBtn');
+  const info = node('#listInfo').innerHTML;
+  assert.equal(node('#list').innerHTML.length, 300);
+  window.AgeShelfCard = () => '!';   // 같은 권수를 다시 그리는 경우도 구분한다.
+  for (let i = 0; i < 2; i++) {
+    await click('#libRetry');
+    assert.equal(node('#list').innerHTML, '#'.repeat(300));
+    assert.equal(node('#listInfo').innerHTML, info);
+    assert.equal(ctx.scrollY, 14000);
+    assert.deepEqual(scrolls, [14000]);
+  }
+  assert.deepEqual(calls, Array(3).fill(['111456', false]));
+});
+
+test('소장 필터가 켜졌거나 목록이 준비되지 않았으면 소장 재시도에서 결과도 불러온다', async () => {
+  for (const only of [true, false]) {
+    const { window, node, click } = await setup(only ? null : 'index', '', null);
+    window.AgeShelfLib.get = () => ({ code: '111456', name: '우리 도서관' });
+    window.AgeShelfLib.only = () => only;
+    window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ageshelf.lib' }));
+    await tick();
+    assert.equal(node('#list').hidden, true);
+    window.AgeShelfLoadHoldings = async () => new Set(['1']);
+    await click('#libRetry');
+    assert.equal(node('#list').hidden, false);
+    assert.equal(node('#list').innerHTML.length, only ? 1 : 100);
+  }
+});
+
 test('색인이 실패한 사이 다른 탭에서 도서관만 바꾸면 소장 필터를 끈 목록의 위치는 유지한다', async () => {
   const { history, window, node, click, scrolls } = await setup('index');
   window.AgeShelfLib.get = () => ({ code: '111456', name: '우리 도서관' });

@@ -647,7 +647,10 @@ const tabDesc: Record<string, string> = {
       render();
     }
     $('#libOnly')?.addEventListener('change', (e) => setLibOnly(e.target.checked));
-    $('#libRetry').addEventListener('click', () => render(true));
+    $('#libRetry').addEventListener('click', () => {
+      if (!state.libOnly && current !== null) window.AgeShelfLoadHoldings(state.lib?.code, false);
+      else render(true);
+    });
     window.AgeShelfLib.watch(() => {
       const lib = window.AgeShelfLib.get(), only = window.AgeShelfLib.only();
       const changedCode = lib?.code !== state.lib?.code, changedLib = changedCode || lib?.name !== state.lib?.name;
