@@ -272,7 +272,7 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
   </style>
   <script is:inline define:vars={{ dataVersion, base, siteName: SITE_NAME }}>window.__dataVersion = dataVersion; window.__base = base; window.__siteName = siteName;</script>
   <script is:inline set:html={biblioInline}></script>
-  <script src={`${base}/js/card.js?v=${dataVersion}`} is:inline></script>
+  <script src={`${base}/js/card.js?v=${dataVersion}-c1`} is:inline></script>
   <script>import '../lib/sync';</script>
   <script>import '../lib/analytics';</script>
   <script>import '../lib/visits';</script>

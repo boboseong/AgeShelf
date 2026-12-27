@@ -85,6 +85,12 @@
     const by = [/정보 없음/.test(pub) ? '' : pub, window.AgeShelfBiblio.pubYear(year)].filter(Boolean).join('\u00a0·\u00a0');   // "출판사 · 연도"는 한 덩어리로 — 연도만 다음 줄에 떨어지지 않게
     return [window.AgeShelfBiblio.credits(authors), by].filter(Boolean).map(esc).join(DOT);
   };
+  // 위치만 바뀌면 적합도 버튼과 그 초점은 유지한다. 도서관당 대출은 위치에 따라 전체 순위 표시도 달라진다.
+  window.AgeShelfUpdateRank = function (card, b, { rank, sortBy, ageLabel, plYears }) {
+    const link = card.querySelector('.rank > a');
+    if (sortBy === 'perlib' && b.plb) link.innerHTML = perlibLine(b, rank, ageLabel, plYears, window.AgeShelfBiblio.fitPercent(b.ce));
+    else link.firstChild.data = link.firstChild.data.replace(/^#\d+/, '#' + rank);
+  };
   window.AgeShelfCard = function (b, opts) {
     const { rank, age, ageLabel, profAges, base = '', topics = [], sortBy = 'fit', more = null, year = 0, histYears = [], plYears = [], active = {} } = opts;
     const prof = window.AgeShelfProf(b.prof);
@@ -674,7 +680,16 @@
     if (!saved) return failed(saved);
     W.remove(isbn);
     closeRate(); window.AgeShelfSyncRead(card);
-    if (hide && !prev) { card.classList.add('rd-out'); setTimeout(() => { if (card.classList.contains('rd-out')) card.hidden = true; }, 240); }
+    if (hide && !prev) {
+      card.classList.add('rd-out');
+      setTimeout(() => {
+        if (!card.classList.contains('rd-out')) return;
+        // 맨 아래 한 줄이 비면 브라우저가 먼저 위로 당기므로 숨기기 전 위치를 넘긴다.
+        const y = scrollY;
+        card.hidden = true;
+        card.dispatchEvent(new CustomEvent('ageshelf:readhidden', { bubbles: true, detail: { y } }));
+      }, 240);
+    }
     window.AgeShelfReadToast(`<b>${esc(shortT(rb.dataset.t))}</b> <i>${'★'.repeat(k)}</i> ${prev ? '별점을 바꿨어요' : '읽은 책에 담았어요'}`, R.undo(isbn, prev, afterUndo));
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRate(); });
