@@ -90,6 +90,40 @@ test('미리보기 이후 바뀐 기록 또는 저장 실패가 있으면 파일
   assert.deepEqual(events, [[A]]);
 });
 
+test('일반 저장 실패는 기존 사본과 이벤트를 보존하며 같은 입력과 백업을 새로고침 없이 다시 저장한다', () => {
+  for (const [method, key, value] of [
+    ['set', A, 5], ['set', B, 3], ['memo', A, '새 메모'], ['memo', A, ''],
+    ['remove', A], ['put', B, old],
+  ]) {
+    const { read, events, localStorage, records } = setup({ [A]: old });
+    const saved = records.get('ageshelf.read'), write = localStorage.setItem;
+    const cache = read.all();
+    localStorage.setItem = () => { throw new Error('quota'); };
+    assert.equal(read[method](key, value), false);
+    assert.equal(read.all(), cache);
+    assert.deepEqual(JSON.parse(read.exportText()).books, { [A]: old });
+    assert.equal(records.get('ageshelf.read'), saved);
+    assert.deepEqual(events, []);
+    localStorage.setItem = write;
+    const plan = read.previewImport(backup({ [C]: old }));
+    assert.equal(read.applyImport(plan, new Set()), 1);
+    assert.equal(read[method](key, value), true);
+    assert.deepEqual(events, [[C], [key]]);
+    assert.deepEqual(JSON.parse(records.get('ageshelf.read')).books, JSON.parse(read.exportText()).books);
+    assert.deepEqual(JSON.parse(read.exportText()).books[C], { ...old, cv: '' });
+  }
+});
+
+test('일시적으로 저장 기록을 읽지 못해도 빈 캐시가 남지 않는다', () => {
+  const { read, localStorage } = setup({ [A]: old });
+  const get = localStorage.getItem;
+  localStorage.getItem = () => { throw new Error('denied'); };
+  assert.equal(read.count(), 0);
+  localStorage.getItem = get;
+  assert.equal(read.get(A).memo, old.memo);
+  assert.equal(read.applyImport(read.previewImport(backup({ [B]: old })), new Set()), 1);
+});
+
 test('잘못된 파일은 거절하고 유효하지 않은 개별 항목은 제외한다', () => {
   const { read } = setup();
   for (const text of ['{', '{}', '{"books":[]}', '{"kind":"want","books":{}}']) assert.equal(read.previewImport(text), null);

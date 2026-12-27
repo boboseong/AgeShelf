@@ -9,7 +9,7 @@ import { getFirestore, doc, setDoc, onSnapshot, runTransaction, snapshotEqual, d
 import { K, dirty, wdirty, setState, type SaveBackup } from './sync';
 
 type Rec = { r: number; at: number; [k: string]: unknown };
-const R = () => (window as any).AgeShelfRead as { all(): Record<string, Rec>; get(i: string): Rec | null; mirror(b: Record<string, Rec>): void };
+const R = () => (window as any).AgeShelfRead as { all(): Record<string, Rec>; get(i: string): Rec | null; mirror(b: Record<string, Rec>): boolean; clearAccount(): boolean };
 type Want = { at: number; [k: string]: unknown };
 const W = () => (window as any).AgeShelfWant as { all(): Record<string, Want>; get(i: string): Want | null; mirror(b: Record<string, Want>): void };
 const ls = {
@@ -36,11 +36,14 @@ export function start(cfg: object) {
   let user: User | null = null, ref: DocumentReference | null = null, unsub: Unsubscribe | null = null;
   let remote: Record<string, Rec> | null = null, remoteWant: Record<string, Want> = {}, flushing = false, again = false;
   let saveBackup: SaveBackup | null = null, generation = 0, firstLogin = false;
+  let mirrorFailed = false;
 
   const who = (u: User) => ({ name: u.displayName || '', email: u.email || '', photo: u.photoURL || '' });
   const clean = () => !flushing && !Object.keys(dirty.all()).length && !Object.keys(wdirty.all()).length;
   const idle = () => {
-    if (user && clean()) setState({ phase: !navigator.onLine ? 'offline' : saveBackup ? 'synced' : 'syncing', msg: '' });
+    if (!user || !clean()) return;
+    if (mirrorFailed) setState({ phase: 'error', msg: '계정 기록을 이 기기에 저장하지 못했어요. 브라우저 저장 공간과 권한을 확인해 주세요.' });
+    else setState({ phase: !navigator.onLine ? 'offline' : saveBackup ? 'synced' : 'syncing', msg: '' });
   };
 
   // 계정 기록 + 아직 못 올린 이 기기 변경 → 이 기기 사본
@@ -48,7 +51,7 @@ export function start(cfg: object) {
     if (!remote) return;
     const books: Record<string, Rec> = { ...remote };
     for (const k of Object.keys(dirty.all())) { const x = R().get(k); if (x) books[k] = x; else delete books[k]; }
-    R().mirror(books);
+    mirrorFailed = !R().mirror(books);
     const want: Record<string, Want> = { ...remoteWant };
     for (const k of Object.keys(wdirty.all())) { const x = W().get(k); if (x) want[k] = x; else delete want[k]; }
     W().mirror(want);
@@ -107,7 +110,7 @@ export function start(cfg: object) {
       remote = rb;
       remoteWant = rw;
       apply();
-      if (confirmed && JSON.stringify(remote) === JSON.stringify(R().all())) {
+      if (confirmed && (mirrorFailed || JSON.stringify(remote) === JSON.stringify(R().all()))) {
         // 미리보기마다 이 함수를 기억한다. 서버가 다시 시도할 때도 같은 문서와 로컬 기록인지 확인한다.
         saveBackup = (books, current) => runTransaction(db, async (tx) => {
           const latest = await tx.get(target);
@@ -128,6 +131,7 @@ export function start(cfg: object) {
   onAuthStateChanged(auth, (u) => {
     ++generation;
     saveBackup = null;
+    mirrorFailed = false;
     unsub?.(); unsub = null; remote = null; remoteWant = {}; user = u; ref = null;
     if (!u) {
       // 로그인이 풀린 기기: 표시만 지우고 이 기기 기록은 그대로 둔다(다음 로그인 때 다시 합친다)
@@ -148,8 +152,16 @@ export function start(cfg: object) {
 
   return {
     flush,
+    // 같은 서버 문서의 알림이 더 오지 않아도 다음 편집·파일 선택 때 사본 저장을 재시도한다.
+    retryMirror() {
+      if (!mirrorFailed) return true;
+      if (!saveBackup || !user || !navigator.onLine || !clean() || ls.get(K.uid) !== user.uid) return false;
+      apply();
+      idle();
+      return !mirrorFailed;
+    },
     get saveBackup() {
-      if (!saveBackup || !user || !navigator.onLine || !clean() || ls.get(K.uid) !== user.uid ||
+      if (mirrorFailed || !saveBackup || !user || !navigator.onLine || !clean() || ls.get(K.uid) !== user.uid ||
           ls.get(K.synced) !== user.uid || JSON.stringify(remote) !== JSON.stringify(R().all())) return null;
       return saveBackup;
     },
@@ -166,12 +178,21 @@ export function start(cfg: object) {
       });
     },
     async signOut() {
+      // 쓰기 중에는 다음 차례에 보낼 책도 아직 기기 사본에서 읽어야 한다.
+      // 오프라인 쓰기를 기다리며 멈추지 않고, 저장이 끝난 뒤 다시 로그아웃하도록 한다.
+      if (firstLogin || !clean()) {
+        if (!firstLogin && !flushing && navigator.onLine) flush();
+        return false;
+      }
       ++generation;
       saveBackup = null;
-      await flush();
+      // 사본을 지울 수 없으면 다음 로그인에서 다른 계정과 합쳐지지 않도록 현재 계정을 유지한다.
+      if (!R().clearAccount()) { watch(); return false; }
       unsub?.(); unsub = null;
-      await signOut(auth);   // onAuthStateChanged(null) 이 표시를 지운다
-      R().mirror({}); W().mirror({});        // 이 기기 사본 비우기 — 계정에는 그대로 있다
+      try { await signOut(auth); }   // onAuthStateChanged(null) 이 표시를 지운다
+      catch (e) { watch(); throw e; }
+      W().mirror({});
+      return true;
     },
   };
 }

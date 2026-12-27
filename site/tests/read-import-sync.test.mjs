@@ -44,7 +44,7 @@ async function setup({ uid = 'one', first = false, local = {}, books = {} } = {}
     '../firebase.config': { FIREBASE_CONFIG: {} },
     'firebase/app': { initializeApp() {} },
     'firebase/auth': {
-      getAuth: () => ({}), GoogleAuthProvider: class { setCustomParameters() {} },
+      getAuth: () => ({}), GoogleAuthProvider: class { setCustomParameters() {} }, signOut: () => s.auth(null),
       onAuthStateChanged(_, fn) { s.auth = (id = uid) => fn(id ? { uid: id } : null); },
     },
     'firebase/firestore': {
@@ -55,8 +55,8 @@ async function setup({ uid = 'one', first = false, local = {}, books = {} } = {}
         s.fail = fail;
         return () => {};
       },
-      serverTimestamp: () => at, snapshotEqual: (a, b) => isDeepStrictEqual(a.data(), b.data()),
-      setDoc(ref, body) { s.writes.push({ ref, body, ordinary: true }); },
+      serverTimestamp: () => at, deleteField: () => null, snapshotEqual: (a, b) => isDeepStrictEqual(a.data(), b.data()),
+      setDoc(ref, body) { s.writes.push({ ref, body, ordinary: true }); return s.onWrite?.(); },
       async runTransaction(_, callback) {
         let write;
         const tx = {
@@ -84,6 +84,7 @@ async function setup({ uid = 'one', first = false, local = {}, books = {} } = {}
   }
   await window.AgeShelfAuth.prepare();
   s.state = () => window.AgeShelfAuth.state;
+  s.signOut = () => window.AgeShelfAuth.signOut();
   return s;
 }
 
@@ -255,4 +256,157 @@ test('계정 표식이 없는 기기에서는 오프라인에도 로컬 파일�
   assert.equal(s.apply(s.preview()), 2);
   assert.equal(s.read.get(A).memo, old.memo);
   assert.deepEqual(s.writes, []);
+});
+
+test('실패한 일반 저장은 계정 변경으로 보내지 않고 같은 입력 재시도만 한 번 보낸다', async () => {
+  const s = await setup({ local: { [A]: old }, books: { [A]: old } });
+  await s.auth();
+  s.emit();
+  const write = s.localStorage.setItem;
+  s.localStorage.setItem = (k, v) => { if (k === 'ageshelf.read') throw new Error('quota'); write(k, v); };
+  assert.equal(s.read.set(A, 4), false);
+  assert.equal(s.read.memo(A, '새 메모'), false);
+  assert.equal(s.read.remove(A), false);
+  assert.equal(s.read.put(B, latest), false);
+  assert.deepEqual(s.writes, []);
+  assert.equal(s.data.has('ageshelf.sync.dirty'), false);
+  s.localStorage.setItem = write;
+  assert.equal(s.read.memo(A, '새 메모'), true);
+  assert.equal(s.writes.length, 1);
+  assert.equal(s.writes[0].body.books[A].memo, '새 메모');
+  assert.equal(s.writes[0].body.books[A].r, old.r);
+});
+
+test('계정 사본 저장 실패 뒤 동일 응답을 받거나 다시 파일을 열면 최신 기록과 비교하고 복원한다', async () => {
+  for (const resend of [true, false]) {
+    const s = await setup({ local: { [A]: old }, books: { [A]: latest } });
+    await s.auth();
+    const write = s.localStorage.setItem;
+    s.localStorage.setItem = () => { throw new Error('quota'); };
+    s.emit();
+    assert.equal(s.state().phase, 'error');
+    assert.equal(s.read.get(A).memo, old.memo);
+    assert.equal(s.preview(), false);
+    assert.deepEqual(s.writes, []);
+    s.localStorage.setItem = write;
+    if (resend) {
+      s.emit();
+      assert.equal(s.read.get(A).memo, latest.memo);
+    }
+    const plan = s.preview();
+    assert.equal(s.state().phase, 'synced');
+    assert.equal(plan.conflicts[0].current.memo, latest.memo);
+    assert.equal(await s.apply(plan), 1);
+    assert.equal(s.writes.length, 1);
+    assert.deepEqual(s.books[A], latest);
+    assert.equal(s.books[B].memo, old.memo);
+  }
+});
+
+test('로그아웃은 저장 공간이 부족해도 이 기기의 계정 사본을 지운다', async () => {
+  const s = await setup({ books: { [A]: latest } });
+  await s.auth();
+  s.emit();
+  s.localStorage.setItem = () => { throw new Error('quota'); };
+  assert.equal(await s.signOut(), true);
+  assert.equal(s.data.has('ageshelf.read'), false);
+  assert.equal(s.read.count(), 0);
+  assert.deepEqual(s.writes, []);
+});
+
+test('사본 재시도로 대상이 바뀌면 옛 기록 삭제·별점·메모를 중단하고 다음 작업부터 복구된 기록을 쓴다', async () => {
+  for (const [initial, action, value] of [
+    [old, 'remove'], [old, 'set', 3], [null, 'set', 4], [old, 'memo', '새 입력'],
+  ]) {
+    const s = await setup({ local: initial ? { [A]: initial } : {}, books: { [A]: latest } });
+    await s.auth();
+    const write = s.localStorage.setItem;
+    s.localStorage.setItem = () => { throw new Error('quota'); };
+    s.emit();
+    s.localStorage.setItem = write;
+    assert.equal(s.read[action](A, value), null);
+    assert.deepEqual(s.writes, []);
+    assert.equal(s.read.get(A).memo, latest.memo);
+    const keep = s.read.get(A);
+    assert.equal(s.read.remove(A), true);
+    const undo = s.read.undo(A, keep);
+    await Promise.resolve();
+    assert.equal(undo(), true);
+    assert.deepEqual(s.writes.at(-1).body.books[A], latest);
+  }
+});
+
+test('실패한 되돌리기 재시도 전에 다른 기기에서 다시 저장한 책은 덮지 않는다', async () => {
+  const s = await setup({ books: { [A]: old } });
+  await s.auth();
+  s.emit();
+  assert.equal(s.read.remove(A), true);
+  const undo = s.read.undo(A, old);
+  await Promise.resolve();
+  const write = s.localStorage.setItem;
+  s.localStorage.setItem = () => { throw new Error('quota'); };
+  assert.equal(undo(), false);
+  s.localStorage.setItem = write;
+  s.books[A] = latest;
+  s.emit();
+  assert.equal(undo(), null);
+  assert.equal(s.read.get(A).memo, latest.memo);
+  assert.equal(s.writes.length, 1);
+});
+
+test('로그아웃 때 삭제가 거부되면 빈 사본을 저장하고 둘 다 실패하면 계정을 유지한다', async () => {
+  for (const blocked of [false, true]) {
+    const s = await setup({ books: { [A]: latest } });
+    await s.auth();
+    s.emit();
+    const remove = s.localStorage.removeItem;
+    s.localStorage.removeItem = k => { if (k === 'ageshelf.read') throw new Error('denied'); remove(k); };
+    if (blocked) s.localStorage.setItem = () => { throw new Error('denied'); };
+    assert.equal(await s.signOut(), !blocked);
+    assert.equal(!!s.state().user, blocked);
+    assert.equal(s.read.count(), blocked ? 1 : 0);
+    assert.equal(s.data.has('ageshelf.uid'), blocked);
+  }
+});
+
+test('로그아웃은 진행 중인 쓰기와 다음 변경까지 끝나야 사본을 지우며 후속 별점을 삭제로 보내지 않는다', async () => {
+  const s = await setup();
+  await s.auth();
+  s.emit();
+  let ack;
+  s.onWrite = () => new Promise(resolve => { ack = resolve; });
+  s.read.set(A, 3);
+  s.read.set(B, 5);
+  assert.equal(await s.signOut(), false);
+  assert.equal(s.writes.length, 1);
+  assert.equal(s.read.rating(B), 5);
+  ack();
+  await new Promise(setImmediate);
+  assert.equal(s.writes[1].body.books[B].r, 5);
+  assert.equal(await s.signOut(), false);
+  assert.equal(s.read.count(), 2);
+  ack();
+  await new Promise(setImmediate);
+  assert.equal(await s.signOut(), true);
+  assert.equal(s.read.count(), 0);
+  assert.equal(s.writes.length, 2);
+});
+
+test('실패한 계정 쓰기가 남아 있으면 로그인을 유지하고 연결 회복 뒤 재전송한다', async () => {
+  const s = await setup();
+  await s.auth();
+  s.emit();
+  s.onWrite = () => Promise.reject(new Error('offline'));
+  s.read.set(A, 5);
+  await new Promise(setImmediate);
+  s.network(false);
+  assert.equal(await s.signOut(), false);
+  assert.ok(s.state().user);
+  assert.equal(s.read.rating(A), 5);
+  assert.equal(JSON.parse(s.data.get('ageshelf.sync.dirty'))[A], 1);
+  s.onWrite = null;
+  s.network(true);
+  await Promise.resolve();
+  assert.equal(s.writes[1].body.books[A].r, 5);
+  assert.equal(await s.signOut(), true);
 });

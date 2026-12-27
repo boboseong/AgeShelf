@@ -100,6 +100,8 @@ const topics: string[] = (meta as any).topics ?? [];
     .rdword { font-size:13px; color:var(--muted); white-space:nowrap; }
     .rdmemo { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
     .rdmemo input { min-height:44px; padding:0 12px; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:14px; color:var(--fg); background:var(--bg); }
+    #memoError { color:#9a4a12; font-size:13px; }
+    #retryMemo { margin-top:6px; padding:0 12px; }
     .bd-read .bd-note a { color:var(--accent2); text-decoration:underline; text-underline-offset:2px; }
     /* 컴퓨터: 머리는 전체 폭, 그 아래 왼쪽에 기록·막대·숫자, 오른쪽에 소장 도서관 */
     @media (min-width:900px) {
@@ -259,7 +261,28 @@ const topics: string[] = (meta as any).topics ?? [];
       });
     }
     // ── 읽은 책 (PLAN 12): [읽었어요] → 별 5개 → 별을 눌러야 읽은 책에 담긴다. 담긴 뒤에는 별점 고치기·한 줄 메모·빼기
-    let readPending = false, readBook = null;
+    let readPending = false, readBook = null, memoDraft = null;
+    const memoOwner = () => { try { return localStorage.getItem('ageshelf.uid'); } catch { return null; } };
+    function warnMemo(e) { e.preventDefault(); e.returnValue = true; }
+    function clearDraft() {
+      memoDraft = null;
+      window.removeEventListener('beforeunload', warnMemo);
+    }
+    function saveMemo(retry = false) {
+      const input = document.getElementById('readMemo');
+      if (!input || !readBook) return;
+      const text = input.value;
+      clearDraft();
+      const saved = window.AgeShelfRead.memo(readBook.isbn13, text);
+      if (!saved) {
+        memoDraft = { text, uid: memoOwner(), changed: saved === null };
+        window.addEventListener('beforeunload', warnMemo);
+        if (saved === null || input !== document.getElementById('readMemo')) paintRead();
+      }
+      const error = document.getElementById('memoError');
+      if (error) error.hidden = !memoDraft;
+      if (retry && !memoDraft) document.getElementById('readMemo')?.focus({ preventScroll: true });
+    }
     function readDate(at) {
       const d = new Date(at), now = new Date();
       if (d.toDateString() === now.toDateString()) return '오늘';
@@ -275,12 +298,16 @@ const topics: string[] = (meta as any).topics ?? [];
         ? '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.6L5 21V4a1 1 0 0 1 1-1z"/></svg>빌릴 책에 담음'
         : '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>빌릴 책 담기'}</button>` + `<button type="button" class="rdbtn${rec ? ' on' : readPending ? ' pend' : ''}" id="readBtn" aria-pressed="${on}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>${rec ? '읽은 책이에요' : '읽었어요'}</button></div>`
         + (on ? `<div class="rdrow"><span class="stars" role="group" aria-label="별점">${window.AgeShelfStars(rec ? rec.r : 0)}</span><span class="rdword">${rec ? R.words[rec.r] : '별을 눌러 주세요'}</span></div>` : '')
-        + (rec ? `<label class="rdmemo"><span>한 줄 메모 (안 써도 돼요)</span><input id="readMemo" type="text" maxlength="200" placeholder="예: 물고기 나오는 장면을 제일 좋아함" value="${esc(rec.memo || '')}"></label>
-            <p class="bd-note" style="margin:0">${readDate(rec.at)} 읽은 책으로 담았어요 · 나이별 목록에서는 이제 보이지 않아요 · <a href="${base}/shelf">내 책 보기</a></p>`
+        + (rec || memoDraft ? `<label class="rdmemo"><span>한 줄 메모 (안 써도 돼요)</span><input id="readMemo" type="text" maxlength="200" placeholder="예: 물고기 나오는 장면을 제일 좋아함" value="${esc(memoDraft?.text ?? rec?.memo ?? '')}"></label>
+            <div id="memoError" role="alert" ${memoDraft ? '' : 'hidden'}>메모를 저장하지 못했어요. ${!rec ? '별점을 먼저 남겨 주세요.' : memoDraft?.changed
+              ? `계정 기록이 바뀌었어요. 다시 저장하면 현재 메모(${esc(rec.memo || '없음')})를 바꿔요.` : '브라우저 저장 공간과 권한을 확인해 주세요.'}
+              <button type="button" class="rdbtn" id="retryMemo">메모 다시 저장</button></div>` : '')
+        + (rec ? `<p class="bd-note" style="margin:0">${readDate(rec.at)} 읽은 책으로 담았어요 · 나이별 목록에서는 이제 보이지 않아요 · <a href="${base}/shelf">내 책 보기</a></p>`
           : `<p class="bd-note" style="margin:0">${readPending ? '별을 눌러야 읽은 책에 담겨요.' : '읽었어요를 누르고 별점을 주면 나이별 목록에서 빠지고 내 책에 모여요.'}</p>`);
     }
     root.addEventListener('click', (e) => {
       const b = readBook, R = window.AgeShelfRead; if (!b || !e.target.closest('#readBox')) return;
+      if (e.target.closest('#retryMemo')) return saveMemo(true);
       if (e.target.closest('#wantBtn')) {
         const W = window.AgeShelfWant, had = W.get(b.isbn13);
         if (had) { W.remove(b.isbn13); window.AgeShelfReadToast('빌릴 책에서 뺐어요', () => W.put(b.isbn13, had)); }
@@ -290,17 +317,25 @@ const topics: string[] = (meta as any).topics ?? [];
       if (e.target.closest('#readBtn')) {
         const prev = R.get(b.isbn13);
         if (prev) {   // 읽은 책에서 빼기 (되돌릴 수 있게)
-          const keep = { ...prev }; readPending = false; R.remove(b.isbn13);
-          window.AgeShelfReadToast('읽은 책에서 뺐어요', () => R.put(b.isbn13, keep));
+          if (memoDraft) return window.AgeShelfReadToast('저장하지 못한 메모를 먼저 확인해 주세요.');
+          const keep = { ...prev };
+          const removed = R.remove(b.isbn13);
+          if (!removed) return R.saveError(removed);
+          readPending = false;
+          window.AgeShelfReadToast('읽은 책에서 뺐어요', R.undo(b.isbn13, keep));
         } else { readPending = !readPending; paintRead(); }
         return;
       }
       const st = e.target.closest('.star'); if (!st) return;
+      const saved = R.set(b.isbn13, Number(st.dataset.star), { t: b.title, by: credits(b.authors), cv: b.cover || '', age: tagAgeOf(b) });
+      if (!saved) return R.saveError(saved);
       readPending = false;
-      R.set(b.isbn13, Number(st.dataset.star), { t: b.title, by: credits(b.authors), cv: b.cover || '', age: tagAgeOf(b) });
       window.AgeShelfWant.remove(b.isbn13);
     });
-    root.addEventListener('change', (e) => { if (e.target.id === 'readMemo' && readBook) window.AgeShelfRead.memo(readBook.isbn13, e.target.value); });
+    root.addEventListener('change', (e) => { if (e.target.id === 'readMemo') saveMemo(); });
+    document.addEventListener('ageshelf:auth', () => {
+      if (memoDraft && memoDraft.uid !== memoOwner()) { clearDraft(); paintRead(); }
+    });
     document.addEventListener('ageshelf:read', () => { if (document.activeElement?.id !== 'readMemo') paintRead(); });
     document.addEventListener('ageshelf:want', () => { if (document.activeElement?.id !== 'readMemo') paintRead(); });
     // 소장 코드만 늦거나 실패해도 책 정보와 내 책 기능은 먼저 보여 준다.

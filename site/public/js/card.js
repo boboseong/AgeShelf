@@ -331,6 +331,8 @@
   // 저장 꼴 { v:1, books: { isbn: { r 별점, at 읽은 때(ms), updatedAt 마지막 수정(ms, 옛 기록은 없음), t 제목 원문, by 저자 표기, cv 표지 주소, age 담을 때 보던 나이, memo 한 줄 메모 } } }
   // 바뀌면 document 에 'ageshelf:read' 이벤트(머리글 권수·목록 위 한 줄·내 책이 듣는다). 다른 탭에서 바뀐 것도 storage 이벤트로 따라간다
   const READ_KEY = 'ageshelf.read';
+  const SAVE_ERROR = '읽은 책을 저장하지 못했어요. 브라우저 저장 공간과 권한을 확인하고 다시 시도해 주세요.';
+  const CHANGED = '이 책의 기록이 바뀌어 작업을 취소했어요. 최신 기록을 확인해 주세요.';
   const STAR_WORDS = ['', '별로였어요', '그저 그랬어요', '괜찮았어요', '좋아했어요', '또 읽어 달래요'];
   const STAR_PATH = 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6-4.5-4.2 6.1-.8z';
   let readCache = null;
@@ -343,17 +345,35 @@
   }
   function readBooks() {
     if (readCache) return readCache;
-    try { readCache = storedReadBooks(); } catch { readCache = {}; }
+    try { readCache = storedReadBooks(); } catch { return {}; }
     return readCache;
   }
   // changed: 이 기기에서 바뀐 책 ISBN 목록 → 이벤트 detail.changed 로 알려 로그인 동기화(src/lib/sync.ts, PLAN 13)가 계정에 올린다.
   // 계정에서 받아 덮어쓸 때(mirror)는 changed 없이 알려 다시 올리지 않는다
-  function readSave(changed, next = readCache) {
-    try { localStorage.setItem(READ_KEY, JSON.stringify({ v: 1, books: next })); }
-    catch (e) { if (next !== readCache) return false; }   // 파일을 합칠 때는 저장에 성공해야 반영한다.
-    readCache = next;
+  function readSave(changed, next) {
+    try {
+      if (next === null) localStorage.removeItem(READ_KEY); // 로그아웃은 저장 공간이 부족해도 사본을 지운다.
+      else localStorage.setItem(READ_KEY, JSON.stringify({ v: 1, books: next }));
+    }
+    catch { return false; }
+    readCache = next ?? {};
+    const toast = document.getElementById?.('readToast');
+    if (toast && (toast.textContent === SAVE_ERROR || toast.textContent === CHANGED)) toast.hidden = true;
     document.dispatchEvent(new CustomEvent('ageshelf:read', { detail: changed ? { changed } : {} }));
     return true;
+  }
+  const retryMirror = () => window.AgeShelfAuth?.retryMirror?.() !== false;
+  // 사본 재시도 전 또는 되돌릴 작업 직후의 대상과 비교한다. 계정 응답의 필드 순서는 무관하다.
+  const sameRead = (a, b) => a === b || (a && b && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => a[k] === b[k]));
+  // true는 반영, false는 저장 실패, null은 다른 기록이 먼저 반영돼 취소.
+  function changeRead(isbn, record, expected = readBooks()[isbn] || null) {
+    if (!retryMirror()) return false;
+    const current = readBooks()[isbn] || null;
+    if (!sameRead(current, expected)) return null;
+    if (record === expected) return true;
+    const next = { ...readBooks() };
+    if (record) next[isbn] = record; else delete next[isbn];
+    return readSave([isbn], next);
   }
   window.addEventListener('storage', (e) => { if (e.key === READ_KEY || e.key === null) { readCache = null; document.dispatchEvent(new CustomEvent('ageshelf:read')); } });
   const okStar = (r) => Number.isInteger(r) && r >= 1 && r <= 5;
@@ -369,6 +389,7 @@
   }
   // v1 파일에는 수정 시각이 없을 수 있다. 독서일이나 파일을 받은 때로 수정 순서를 추측하지 않는다.
   function previewImport(text) {
+    if (!retryMirror()) return false;
     const saveBackup = importTarget();
     if (saveBackup === false) return false;
     let j;
@@ -442,28 +463,39 @@
     get(isbn) { return readBooks()[isbn] || null; },
     rating(isbn) { return readBooks()[isbn]?.r || 0; },
     count() { return Object.keys(readBooks()).length; },
+    saveError(result) { window.AgeShelfReadToast(result === null ? CHANGED : SAVE_ERROR); },
     // 별점 주기: 처음이면 읽은 책에 담고(읽은 때 = 지금), 이미 있으면 별점만 바꾼다
     set(isbn, r, snap = {}) {
-      if (!isbn || !okStar(r)) return;
+      if (!isbn || !okStar(r)) return false;
       const cur = readBooks()[isbn];
-      if (cur?.r === r) return;
+      if (cur?.r === r) return changeRead(isbn, cur);
       const updatedAt = editTime(cur);
-      readCache[isbn] = cur ? { ...cur, r, updatedAt } : { r, at: updatedAt, updatedAt, t: snap.t || '', by: snap.by || '', cv: snap.cv || '', ...(snap.age ? { age: snap.age } : {}) };
-      readSave([isbn]);
+      return changeRead(isbn, cur ? { ...cur, r, updatedAt } : { r, at: updatedAt, updatedAt, t: snap.t || '', by: snap.by || '', cv: snap.cv || '', ...(snap.age ? { age: snap.age } : {}) });
     },
     memo(isbn, text) {
-      const cur = readBooks()[isbn]; if (!cur) return;
+      const cur = readBooks()[isbn]; if (!cur) return false;
       const memo = String(text || '').trim().slice(0, 200);
-      if ((cur.memo || '') === memo) return;
-      readCache[isbn] = { ...cur, memo, updatedAt: editTime(cur) };
-      readSave([isbn]);
+      if ((cur.memo || '') === memo) return changeRead(isbn, cur);
+      return changeRead(isbn, { ...cur, memo, updatedAt: editTime(cur) });
     },
-    remove(isbn) { if (readBooks()[isbn]) { delete readCache[isbn]; readSave([isbn]); } },
-    put(isbn, rec) { if (rec && okStar(rec.r)) { readBooks()[isbn] = rec; readSave([isbn]); } },   // 되돌리기: 지운 기록 그대로 다시
+    remove(isbn) { return !!readBooks()[isbn] && changeRead(isbn, null); },
+    put(isbn, rec) { return !!rec && okStar(rec.r) && changeRead(isbn, rec); },
+    undo(isbn, previous, after) {
+      const expected = readBooks()[isbn] || null;
+      return () => {
+        const result = changeRead(isbn, previous, expected);
+        if (result) after?.();
+        return result;
+      };
+    },
     // 계정 기록으로 통째로 바꾸기(로그인 동기화 전용). 바뀐 게 없으면 다시 그리지 않는다
-    mirror(books) { const next = books && typeof books === 'object' ? books : {}; if (JSON.stringify(next) === JSON.stringify(readBooks())) return; readCache = next; readSave(); },
+    mirror(books) {
+      const next = books && typeof books === 'object' ? books : {};
+      return JSON.stringify(next) === JSON.stringify(readBooks()) || readSave(undefined, next);
+    },
+    clearAccount() { return readSave(undefined, null) || readSave(undefined, {}); },
     exportText() { return JSON.stringify({ app: 'AgeShelf', kind: 'read', v: 1, exported: new Date().toISOString(), books: readBooks() }, null, 1); },
-    canImport() { return importTarget() !== false; },
+    canImport() { return retryMirror() && importTarget() !== false; },
     previewImport, // false면 계정 기록 확인 필요, null이면 잘못된 파일
     applyImport,   // 계정은 비동기. -1 재확인, -2 기기 저장 실패, -3 계정 저장 결과 미확인, -4 계정에만 저장
   };
@@ -561,7 +593,18 @@
     if (!el) { el = document.createElement('div'); el.id = 'readToast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     el.innerHTML = `<span>${html}</span>${undo ? '<button type="button">되돌리기</button>' : ''}`;
     el.hidden = false;
-    const b = el.querySelector('button'); if (b) b.onclick = () => { el.hidden = true; undo(); };
+    const owner = () => { try { return localStorage.getItem('ageshelf.uid'); } catch { return undefined; } };
+    const b = el.querySelector('button'), uid = b && owner();
+    if (b) b.onclick = () => {
+      const current = owner();
+      if (current !== undefined && uid !== current) return window.AgeShelfReadToast('계정이 바뀌어 되돌릴 수 없어요.');
+      const result = current !== undefined && undo();
+      if (result === null) return window.AgeShelfReadToast(CHANGED);
+      if (result === false) {
+        clearTimeout(el._t);
+        el.querySelector('span').textContent = '되돌리지 못했어요. 저장 공간과 권한을 확인한 뒤 다시 눌러 주세요.';
+      } else el.hidden = true;
+    };
     clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 6000);
   };
   const shortT = (t) => { const m = window.AgeShelfBiblio.splitTitle(t).main; return m.length > 16 ? m.slice(0, 15) + '…' : m; };
@@ -576,19 +619,29 @@
     const prev = R.get(isbn) ? { ...R.get(isbn) } : null;
     const W = window.AgeShelfWant, wanted = W.get(isbn);   // 별점을 주면 빌릴 책에서 빠진다(되돌리면 다시 담긴다)
     const hide = !!card.closest('[data-hide-read]');   // 읽은 책을 숨기는 목록 안인가
-    const undo = () => { prev ? R.put(isbn, prev) : R.remove(isbn); if (wanted) W.put(isbn, wanted); card.hidden = false; card.classList.remove('rd-out'); window.AgeShelfSyncRead(card); };
+    const afterUndo = () => {
+      if (wanted) W.put(isbn, wanted);
+      card.hidden = false; card.classList.remove('rd-out'); window.AgeShelfSyncRead(card);
+    };
+    const failed = result => {
+      if (result === null) { closeRate(); window.AgeShelfSyncRead(card); }
+      R.saveError(result);
+    };
     if (e.target.closest('.rd-rm')) {
-      R.remove(isbn); closeRate(); window.AgeShelfSyncRead(card);
-      window.AgeShelfReadToast(`<b>${esc(shortT(rb.dataset.t))}</b> 읽은 책에서 뺐어요`, undo);
+      const removed = R.remove(isbn);
+      if (!removed) return failed(removed);
+      closeRate(); window.AgeShelfSyncRead(card);
+      window.AgeShelfReadToast(`<b>${esc(shortT(rb.dataset.t))}</b> 읽은 책에서 뺐어요`, R.undo(isbn, prev, afterUndo));
       return;
     }
     const st = e.target.closest('.star'); if (!st) return;
     const k = Number(st.dataset.star);
-    R.set(isbn, k, { t: rb.dataset.t, by: rb.dataset.by, cv: rb.dataset.cv, age: Number(rb.dataset.age) || 0 });
+    const saved = R.set(isbn, k, { t: rb.dataset.t, by: rb.dataset.by, cv: rb.dataset.cv, age: Number(rb.dataset.age) || 0 });
+    if (!saved) return failed(saved);
     W.remove(isbn);
     closeRate(); window.AgeShelfSyncRead(card);
     if (hide && !prev) { card.classList.add('rd-out'); setTimeout(() => { if (card.classList.contains('rd-out')) card.hidden = true; }, 240); }
-    window.AgeShelfReadToast(`<b>${esc(shortT(rb.dataset.t))}</b> <i>${'★'.repeat(k)}</i> ${prev ? '별점을 바꿨어요' : '읽은 책에 담았어요'}`, undo);
+    window.AgeShelfReadToast(`<b>${esc(shortT(rb.dataset.t))}</b> <i>${'★'.repeat(k)}</i> ${prev ? '별점을 바꿨어요' : '읽은 책에 담았어요'}`, R.undo(isbn, prev, afterUndo));
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRate(); });
   document.addEventListener('DOMContentLoaded', () => window.AgeShelfSyncRead());

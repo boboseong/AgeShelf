@@ -38,7 +38,7 @@ export function setState(p: Partial<AuthState>) {
 
 // 계정 백업은 미리보기 때 확인한 서버 문서가 그대로일 때만 쓴다.
 export type SaveBackup = (books: Record<string, unknown>, current: () => boolean) => Promise<boolean>;
-type Engine = { signIn(): void; signOut(): Promise<void>; flush(): void; readonly saveBackup: SaveBackup | null };
+type Engine = { signIn(): void; signOut(): Promise<boolean>; flush(): void; retryMirror(): boolean; readonly saveBackup: SaveBackup | null };
 let engine: Engine | null = null;
 let loading: Promise<Engine | null> | null = null;
 function load(): Promise<Engine | null> {
@@ -66,6 +66,7 @@ document.addEventListener('ageshelf:want', (e) => {
 
 (window as any).AgeShelfAuth = {
   get state() { return state; },
+  retryMirror: () => engine?.retryMirror(),
   get saveBackup() { return state.user && state.phase === 'synced' ? engine?.saveBackup : null; },
   prepare: () => load(),                               // 내 책: 버튼을 누르는 순간 팝업이 막히지 않게 미리 불러 둔다
   signIn: () => { if (engine) engine.signIn(); else load().then((en) => en?.signIn()); },

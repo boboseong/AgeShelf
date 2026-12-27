@@ -131,10 +131,16 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     $('#shList').addEventListener('click', (e) => {
       const rowEl = e.target.closest('.sh-row'); if (!rowEl) return;
       const isbn = rowEl.dataset.isbn, st = e.target.closest('.star');
-      if (st) { R.set(isbn, Number(st.dataset.star)); return; }
+      if (st) {
+        const saved = R.set(isbn, Number(st.dataset.star));
+        if (!saved) R.saveError(saved);
+        return;
+      }
       if (e.target.closest('[data-rm]')) {
-        const keep = { ...R.get(isbn) }; R.remove(isbn);
-        window.AgeShelfReadToast(`<b>${esc(window.AgeShelfBiblio.splitTitle(keep.t).main)}</b> 읽은 책에서 뺐어요`, () => R.put(isbn, keep));
+        const keep = { ...R.get(isbn) };
+        const removed = R.remove(isbn);
+        if (!removed) return R.saveError(removed);
+        window.AgeShelfReadToast(`<b>${esc(window.AgeShelfBiblio.splitTitle(keep.t).main)}</b> 읽은 책에서 뺐어요`, R.undo(isbn, keep));
       }
     });
     $('#shExport').addEventListener('click', () => {
@@ -277,8 +283,10 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     document.addEventListener('ageshelf:auth', (e) => paintAcct(e.detail));
     $('#acctIn').addEventListener('click', () => window.AgeShelfAuth?.signIn());
     $('#acctOut').addEventListener('click', async () => {
-      await window.AgeShelfAuth?.signOut();
-      window.AgeShelfReadToast('로그아웃했어요. 기록은 계정에 그대로 있어요');
+      const cleared = await window.AgeShelfAuth?.signOut();
+      window.AgeShelfReadToast(cleared === false
+        ? '로그아웃하지 못했어요. 계정 저장이 끝난 뒤 다시 시도해 주세요. 계속되면 인터넷 연결과 브라우저 저장 권한을 확인해 주세요.'
+        : '로그아웃했어요. 기록은 계정에 그대로 있어요');
     });
     // sync.ts 는 모듈이라 이 글보다 늦게 돈다
     const waitAuth = () => { if (window.AgeShelfAuth) { paintAcct(window.AgeShelfAuth.state); window.AgeShelfAuth.prepare(); } else setTimeout(waitAuth, 30); };

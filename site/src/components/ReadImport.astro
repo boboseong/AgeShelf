@@ -33,9 +33,9 @@
     const R = window.AgeShelfRead, dialog = $('shPreview'), input = $('shFile');
     const conflicts = $('shConflicts'), added = $('shAdded').querySelector('ul');
     let plan, applying = false;
-    const syncWarning = () => navigator.onLine
+    const syncWarning = () => window.AgeShelfAuth?.state.msg || (navigator.onLine
       ? '계정의 최신 기록을 확인한 뒤에 불러올 수 있어요. 잠시 후 다시 시도해 주세요.'
-      : '계정 기록을 확인하려면 인터넷에 연결한 뒤 다시 시도해 주세요.';
+      : '계정 기록을 확인하려면 인터넷에 연결한 뒤 다시 시도해 주세요.');
     function describe(record) {
       const read = new Date(record.at).toLocaleDateString('ko-KR');
       const updated = record.updatedAt ? new Date(record.updatedAt).toLocaleString('ko-KR') : '시각 미상';
