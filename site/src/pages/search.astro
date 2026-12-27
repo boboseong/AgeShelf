@@ -496,6 +496,10 @@ const nBooks: number = searchMeta.n;
         render();
       } catch (e) {
         controller.abort();  // 모듈이 먼저 실패했으면 진행 중인 색인 전송을 재시도 전에 중단한다.
+        if (!norm($('#q').value) && !picOnly.checked && fields.every(f => !state[f].size)) {
+          info.textContent = '';
+          return;
+        }
         info.textContent = '제목 색인을 불러오지 못했습니다.';
         const button = document.createElement('button');
         button.type = 'button'; button.className = 'linkbtn'; button.id = 'titleRetry'; button.textContent = '제목 검색 다시 시도';

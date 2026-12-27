@@ -319,3 +319,54 @@ test('필터 요약이 고정 머리글 뒤나 화면 밖에 있을 때만 초�
     else assert.equal(ctx.scrollY, 600);
   }
 });
+
+test('조건을 모두 지운 뒤 도착한 제목 색인 실패는 숨기고 다음 검색부터 재시도를 제공한다', async () => {
+  const pending = Promise.withResolvers();
+  let requests = 0;
+  const { ctx, node, cards } = await search('/search/?q=엄마&pic=1', new Set([ids[0]]), null, title, ctx => {
+    ctx.console = { error() {} };
+    const fetch = ctx.fetch;
+    ctx.fetch = async (...args) => {
+      if (++requests === 1) return pending.promise;
+      if (requests === 2) return { ok: false, status: 503 };
+      return fetch(...args);
+    };
+  });
+  const q = node('#q'), info = node('#count');
+  q.value = '   ';
+  q.dispatchEvent(new Event('input'));
+  node('#filters').open = true;
+  node('#clearFilters').dispatchEvent(new Event('click'));
+  pending.reject(new Error('offline'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(info.textContent, '');
+  assert.equal(info.button, null);
+  assert.equal(ctx.document.activeElement, node('#filters summary'));
+  q.value = '달';
+  q.dispatchEvent(new Event('input'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(info.button.id, 'titleRetry');
+  info.button.dispatchEvent(new Event('click'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests, 3);
+  assert.equal(cards().length, 1);
+});
+
+test('제목 색인을 기다리다 검색어만 지우면 남은 필터의 오류와 재시도를 유지한다', async () => {
+  const pending = Promise.withResolvers();
+  const { node, cards } = await search('/search/?q=엄마&pic=1', null, null, { ...title, x: [1] }, ctx => {
+    ctx.console = { error() {} };
+    const fetch = ctx.fetch;
+    ctx.fetch = () => { ctx.fetch = fetch; return pending.promise; };
+  });
+  node('#q').value = '';
+  node('#q').dispatchEvent(new Event('input'));
+  pending.reject(new Error('offline'));
+  await new Promise(resolve => setImmediate(resolve));
+  const info = node('#count');
+  assert.equal(info.button.id, 'titleRetry');
+  info.button.dispatchEvent(new Event('click'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(cards().length, 1);
+  assert.equal(node('#picOnly').checked, true);
+});
