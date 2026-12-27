@@ -35,12 +35,16 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
   </div>
   <section id="paneWant" role="tabpanel" aria-labelledby="kWant" hidden>
     <div id="wtLib" class="wt-lib" hidden>
-      <span id="wtLibOn"><span>우리 도서관: <b id="wtLibName"></b></span><button type="button" class="linkbtn" id="wtChange">바꾸기</button></span>
-      <span id="wtLibNone">도서관을 고르면 그곳에 있는 책부터 보여 드려요 <button type="button" class="linkbtn" id="wtOpen">도서관 고르기</button></span>
+      <span id="wtLibOn"><span>우리 도서관: <b id="wtLibName"></b></span><button type="button" class="linkbtn" id="wtChange" aria-expanded="false" aria-controls="wtPick">바꾸기</button></span>
+      <span id="wtLibNone">도서관을 고르면 그곳에 있는 책부터 보여 드려요 <button type="button" class="linkbtn" id="wtOpen" aria-expanded="false" aria-controls="wtPick">도서관 고르기</button></span>
       <span id="wtPick" hidden>
         <LibraryLookup id="wtQuery" />
         <select id="wtRegion" class="fsel" aria-label="지역"><option value="">지역 선택</option>{holdRegions.map((r) => <option value={r}>{regionNames[r] ?? r}</option>)}</select>
         <select id="wtSelect" class="fsel" aria-label="도서관" disabled><option value="">도서관 선택</option></select>
+        <span class="lib-confirm">
+          <button type="button" id="wtApply" class="lib-apply" disabled>도서관 저장</button>
+          <button type="button" id="wtClose" class="linkbtn">닫기</button>
+        </span>
       </span>
     </div>
     <div id="wtList"></div>
@@ -209,34 +213,58 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
         else renderWant();
       }
     });
+    let pickerRequest = 0;
+    function resetWantChoices(message = '도서관 선택') {
+      $('#wtApply').disabled = true;
+      $('#wtSelect').disabled = true;
+      $('#wtSelect').replaceChildren(new Option(message, ''));
+      return ++pickerRequest;
+    }
     async function fillWantLibs(region, code) {
-      const sel = $('#wtSelect'); sel.disabled = true; sel.innerHTML = '<option value="">불러오는 중…</option>';
+      if (!region) return resetWantChoices();
+      const sel = $('#wtSelect'), id = resetWantChoices('불러오는 중…');
       try {
         const libs = (await L.directory(base)).libs.filter((l) => l.region === region && l.n > 0).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-        if ($('#wtPick').hidden || $('#wtRegion').value !== region) return;
+        if (id !== pickerRequest) return;
         sel.innerHTML = '<option value="">도서관 선택</option>' + libs.map((l) => `<option value="${esc(l.code)}">${esc(l.name)}</option>`).join('');
-        sel.disabled = false; if (code) sel.value = code;
-      } catch (e) { sel.innerHTML = '<option value="">도서관 목록을 불러오지 못했어요</option>'; }
+        sel.disabled = !libs.length; if (code) sel.value = code;
+      } catch { if (id === pickerRequest) resetWantChoices('도서관 목록을 불러오지 못했어요'); }
     }
-    const togglePick = () => {
-      const p = $('#wtPick'), lib = L.get(); p.hidden = !p.hidden;
+    function showWantPicker(open) {
+      const lib = L.get();
+      $('#wtPick').hidden = !open;
+      $('#wtOpen').setAttribute('aria-expanded', String(open));
+      $('#wtChange').setAttribute('aria-expanded', String(open));
       $('#wtQuery').dispatchEvent(new Event('ageshelf:reset'));
-      if (!p.hidden && lib) { $('#wtRegion').value = lib.region || ''; fillWantLibs(lib.region, lib.code); }
-    };
+      $('#wtRegion').value = open ? lib?.region || '' : '';
+      fillWantLibs($('#wtRegion').value, lib?.code);
+    }
+    function closeWantPicker() {
+      showWantPicker(false);
+      $(L.get() ? '#wtChange' : '#wtOpen').focus();
+    }
+    const togglePick = () => $('#wtPick').hidden ? showWantPicker(true) : closeWantPicker();
     $('#wtChange').addEventListener('click', togglePick); $('#wtOpen').addEventListener('click', togglePick);
+    $('#wtClose').addEventListener('click', closeWantPicker);
     $('#wtRegion').addEventListener('change', (e) => {
       $('#wtQuery').dispatchEvent(new Event('ageshelf:reset'));
       fillWantLibs(e.target.value);
     });
     function selectWantLib(lib) {
       L.set(lib);
-      $('#wtPick').hidden = true; renderWant();
-      $('#wtChange').focus();
+      renderWant();
+      closeWantPicker();
     }
-    $('#wtQuery').addEventListener('ageshelf:pick', e => selectWantLib(e.detail));
-    $('#wtSelect').addEventListener('change', (e) => {
-      if (!e.target.value) return;
-      selectWantLib({ code: e.target.value, name: e.target.selectedOptions[0].textContent, region: $('#wtRegion').value });
+    $('#wtQuery').addEventListener('input', () => {
+      $('#wtRegion').value = '';
+      resetWantChoices();
+    });
+    $('#wtQuery').addEventListener('ageshelf:pick', e => { if (!$('#wtPick').hidden) selectWantLib(e.detail); });
+    $('#wtSelect').addEventListener('change', e => { $('#wtApply').disabled = !e.target.value; });
+    $('#wtApply').addEventListener('click', () => {
+      const sel = $('#wtSelect');
+      if ($('#wtPick').hidden || sel.disabled || !sel.value || $('#wtQuery').value) return;
+      selectWantLib({ code: sel.value, name: sel.selectedOptions[0].textContent, region: $('#wtRegion').value });
     });
     // 도서관에서 휴대폰으로 바로 이어 보게, 마지막에 보던 쪽을 기억한다 (주소 #want 로도 연다)
     function showKind(k) {
@@ -252,11 +280,10 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     L.watch(() => {
       const lib = L.get();
       if (wantLib?.code === lib?.code && wantLib?.name === lib?.name) return;
-      $('#wtPick').hidden = true;
-      $('#wtQuery').dispatchEvent(new Event('ageshelf:reset'));
-      $('#wtRegion').value = $('#wtSelect').value = '';
-      $('#wtSelect').disabled = true;
+      const refocus = $('#wtLib').contains(document.activeElement);
+      showWantPicker(false);
       renderWant();
+      if (refocus) $(lib ? '#wtChange' : '#wtOpen').focus();
     });
     let last = ''; try { last = localStorage.getItem('ageshelf.shelf.tab') || ''; } catch (e) {}
     showKind(location.hash === '#want' || last === 'want' ? 'want' : 'read');

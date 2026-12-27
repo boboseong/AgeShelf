@@ -42,6 +42,84 @@ function copyPage(clipboard) {
 
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
+// 두 화면의 실제 선택 이벤트를 실행하고, 브라우저가 닫힌 select에서 발생시키는 change를 재현한다.
+async function picker(prefix) {
+  const age = prefix === 'lib';
+  const page = await readFile(new URL('../src/pages/' + (age ? 'age/[age]' : 'shelf') + '.astro', import.meta.url), 'utf8');
+  const start = page.indexOf('let pickerRequest = 0;');
+  const end = page.indexOf(age ? "document.querySelectorAll('.chip[data-f]')" : 'function showKind(', start);
+  const { window, lib, document } = setup(), nodes = new Map();
+  const $ = id => {
+    if (!nodes.has(id)) nodes.set(id, Object.assign(new EventTarget(), {
+      value: '', parentElement: {}, setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k]; },
+      focus() { document.activeElement = this; }, replaceChildren() { this.value = ''; }, add() {},
+    }));
+    return nodes.get(id);
+  };
+  const el = name => $('#' + prefix + name);
+  el('Pick').hidden = true;
+  el('Query').addEventListener('ageshelf:reset', () => { el('Query').value = ''; });
+  const current = { ...saved, n: 1, lat: 37, lon: 127 };
+  lib.directory = async () => ({ libs: [current] });
+  lib.setOnly(true);
+  const navigator = { geolocation: { getCurrentPosition: cb => cb({ coords: { latitude: 37, longitude: 127 } }) } };
+  runInNewContext(page.slice(start, end), {
+    window, document, $, L: lib, state: { lib: saved, libOnly: true }, base: '', esc: String, Event, navigator,
+    Option: class { dataset = {}; }, render() {}, renderWant() {},
+  });
+  const click = name => { if (!el(name).disabled) el(name).dispatchEvent(new Event('click')); };
+  const change = code => {
+    const sel = el('Select');
+    sel.focus(); sel.value = code;
+    sel.selectedOptions = [{ textContent: '새 도서관', dataset: { name: '새 도서관', region: '11' } }];
+    sel.dispatchEvent(new Event('change'));
+  };
+  return { lib, document, el, click, change };
+}
+
+for (const [prefix, mode] of [['lib', 'Near'], ['lib', 'Change'], ['wt', 'Change']]) {
+  test(`${prefix} ${mode}에서 탐색·닫기는 저장하지 않고 직접 확정할 때만 저장하고 초점을 돌린다`, async () => {
+    const { lib, document, el, click, change } = await picker(prefix);
+    click(mode); await settled();
+    change('111108'); change('111431');
+    assert.equal(lib.get().code, saved.code);
+    assert.equal(el('Pick').hidden, false);
+    assert.equal(document.activeElement, el('Select'));
+    click('Close');
+    assert.equal(lib.get().code, saved.code);
+    assert.equal(document.activeElement, el(mode));
+    click(mode); await settled();
+    assert.equal(el('Apply').disabled, true);
+    change('111431'); click('Apply');
+    assert.equal(lib.get().code, '111431');
+    assert.equal(lib.get().region, '11');
+    assert.equal(lib.only(), true);
+    assert.equal(el('Pick').hidden, true);
+    assert.equal(document.activeElement, el('Change'));
+  });
+}
+
+test('검색을 시작하면 이전 지역의 후보와 늦은 조회를 버리고 검색 결과의 명시적 선택은 바로 저장한다', async () => {
+  for (const prefix of ['lib', 'wt']) {
+    const { lib, el, click, change } = await picker(prefix);
+    click('Change'); await settled();
+    change('111108');
+    const pending = Promise.withResolvers();
+    lib.directory = () => pending.promise;
+    el('Region').dispatchEvent(new Event('change'));
+    assert.equal(el('Apply').disabled, true);
+    el('Query').value = '어린이';
+    el('Query').dispatchEvent(new Event('input'));
+    pending.resolve({ libs: [{ ...saved, n: 1 }] });
+    await settled();
+    assert.equal(el('Select').disabled, true);
+    assert.equal(lib.get().code, saved.code);
+    el('Query').dispatchEvent(new CustomEvent('ageshelf:pick', { detail: { ...saved, code: '111431' } }));
+    assert.equal(lib.get().code, '111431');
+    assert.equal(el('Pick').hidden, true);
+  }
+});
+
 test('공개 도서관 목록 전체에서 직접 검색·POST·제목 복사형을 유지하고 주소가 없으면 열지 않는다', async () => {
   const { lib } = setup();
   const { fields, libs } = JSON.parse(await readFile(new URL('../public/data/libs.json', import.meta.url), 'utf8'));

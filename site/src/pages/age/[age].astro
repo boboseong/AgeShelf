@@ -59,6 +59,10 @@ const tabDesc: Record<string, string> = {
       <LibraryLookup id="libQuery" />
       <select id="libRegion" class="fsel" aria-label="지역"><option value="">지역 선택</option>{holdRegions.map((r) => <option value={r}>{regionNames[r] ?? r}</option>)}</select>
       <select id="libSelect" class="fsel" aria-label="도서관" disabled><option value="">도서관 선택</option></select>
+      <span class="lib-confirm">
+        <button type="button" id="libApply" class="lib-apply" disabled>도서관 저장</button>
+        <button type="button" id="libClose" class="linkbtn">닫기</button>
+      </span>
     </span>
   </div>}
 
@@ -572,6 +576,7 @@ const tabDesc: Record<string, string> = {
     function showPicker(mode, message = '') {
       const pk = $('#libPick'); if (!pk) return;
       pk.hidden = !mode;
+      $('#libApply').disabled = true;
       $('#libQuery').dispatchEvent(new Event('ageshelf:reset'));
       $('#libQuery').parentElement.hidden = mode === 'near';
       $('#libNearStatus').textContent = message;
@@ -579,6 +584,11 @@ const tabDesc: Record<string, string> = {
       $('#libChange').setAttribute('aria-expanded', String(mode === 'region'));
       $('#libNear').setAttribute('aria-expanded', String(mode === 'near'));
       return ++pickerRequest;
+    }
+    function closePicker() {
+      const near = $('#libNear').getAttribute('aria-expanded') === 'true';
+      showPicker(null);
+      $(near ? '#libNear' : state.lib ? '#libChange' : '#libOpen').focus();
     }
     function libChoices(libs, placeholder = '도서관 선택', preselect = '') {
       const sel = $('#libSelect');
@@ -611,6 +621,7 @@ const tabDesc: Record<string, string> = {
       if (!code) state.libOnly = false;
       showPicker(null);
       render();
+      $(state.lib ? '#libChange' : '#libOpen').focus();
     }
     function setLibOnly(on) {
       state.libOnly = on;
@@ -622,6 +633,7 @@ const tabDesc: Record<string, string> = {
     window.AgeShelfLib.watch(() => {
       const lib = window.AgeShelfLib.get(), only = window.AgeShelfLib.only();
       if (lib?.code === state.lib?.code && lib?.name === state.lib?.name && only === state.libOnly) { syncLibBar(); return; }
+      const refocus = lib?.code !== state.lib?.code && $('#libBar')?.contains(document.activeElement);
       if (lib?.code !== state.lib?.code) {
         showPicker(null);
         if ($('#libRegion')) $('#libRegion').value = '';
@@ -631,27 +643,39 @@ const tabDesc: Record<string, string> = {
       }
       state.lib = lib; state.libOnly = only;
       render();
+      if (refocus) $(lib ? '#libChange' : '#libOpen').focus();
     });
     function toggleRegion(e) {
-      if (e.currentTarget.getAttribute('aria-expanded') === 'true') return showPicker(null);
+      if (e.currentTarget.getAttribute('aria-expanded') === 'true') return closePicker();
       $('#libRegion').value = state.lib?.region || '';
       fillLibs($('#libRegion').value, state.lib?.code);
     }
     $('#libOpen')?.addEventListener('click', toggleRegion);
     $('#libChange')?.addEventListener('click', toggleRegion);
+    $('#libClose')?.addEventListener('click', closePicker);
     $('#libRegion')?.addEventListener('change', (e) => { fillLibs(e.target.value); });
-    $('#libQuery')?.addEventListener('ageshelf:pick', ({ detail: lib }) => {
-      selectLib(lib.code, lib.name, lib.region);
-      $('#libChange').focus();
+    $('#libQuery')?.addEventListener('input', () => {
+      ++pickerRequest;
+      $('#libRegion').value = '';
+      $('#libApply').disabled = true;
+      libChoices([]);
     });
-    $('#libSelect')?.addEventListener('change', (e) => {
-      if (!e.target.value) return;
-      const { name, region } = e.target.selectedOptions[0].dataset;
-      selectLib(e.target.value, name, region);
+    $('#libQuery')?.addEventListener('ageshelf:pick', ({ detail: lib }) => {
+      if ($('#libPick').hidden || $('#libQuery').parentElement.hidden) return;
+      selectLib(lib.code, lib.name, lib.region);
+    });
+    // 방향키로 닫힌 선택 상자를 탐색해도 change가 발생하므로 저장은 버튼에서만 한다.
+    $('#libSelect')?.addEventListener('change', e => { $('#libApply').disabled = !e.target.value; });
+    $('#libApply')?.addEventListener('click', () => {
+      const sel = $('#libSelect');
+      if ($('#libPick').hidden || sel.disabled || !sel.value || $('#libQuery').value) return;
+      const { name, region } = sel.selectedOptions[0].dataset;
+      if ($('#libNear').getAttribute('aria-expanded') !== 'true' && region !== $('#libRegion').value) return;
+      selectLib(sel.value, name, region);
     });
     $('#libClear')?.addEventListener('click', () => selectLib(null));
     $('#libNear')?.addEventListener('click', (e) => {
-      if (e.currentTarget.getAttribute('aria-expanded') === 'true') return showPicker(null);
+      if (e.currentTarget.getAttribute('aria-expanded') === 'true') return closePicker();
       const id = showPicker('near', '현재 위치를 확인하고 있습니다…');
       $('#libRegion').value = '';
       libChoices([], '가까운 도서관 선택');

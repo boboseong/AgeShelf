@@ -196,6 +196,15 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     /* 제목 아래 도서관 한 줄 (나이별 목록·검색) */
     .libbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin:0 0 12px; font-size:14px; }
     .libbar > span { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+    #libPick, #wtPick { min-width:0; max-width:100%; }
+    .lib-confirm { display:inline-flex; gap:10px; align-items:center; }
+    .lib-confirm button { min-height:40px; padding:0 12px; font-size:14px; white-space:nowrap; }
+    .lib-apply { border:0; border-radius:8px; color:white; background:var(--accent2); cursor:pointer; }
+    .lib-apply:disabled { background:var(--line); color:#605d57; cursor:default; }
+    @media (max-width:560px) {
+      #libPick .fsel, #wtPick .fsel { width:100%; min-width:0; height:44px; font-size:16px; }
+      #libPick button, #wtPick button { min-height:44px; }
+    }
     .libonly { display:inline-flex; align-items:center; gap:6px; min-height:32px; white-space:nowrap; cursor:pointer; }
     .libonly input { width:18px; height:18px; margin:0; accent-color:var(--accent2); }
     .xbtn { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; padding:0; border:1px solid var(--line); border-radius:50%; background:#fff; color:var(--muted); cursor:pointer; }
