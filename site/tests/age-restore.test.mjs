@@ -7,11 +7,12 @@ import { runInNewContext } from 'node:vm';
 const page = await readFile(new URL('../src/pages/age/[age].astro', import.meta.url), 'utf8');
 const script = page.match(/<script is:inline define:vars=.*?>([\s\S]*?)<\/script>/)[1];
 const saved = { y: 14000, shown: 200, grp: '/age/3/?ce=0' };
+const savedFor = (query = '', code = null) => ({ ...saved, restoreFilter: JSON.stringify(['/age/3/' + query, false, code]) });
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const rows = Array.from({ length: 310 }, (_, i) => [String(i), '책', ...Array(13).fill(0), 0.9, 40]);
 const rank = rows.map(([isbn]) => [isbn, 20, 3, 10, 5, 1]);
 
-async function setup(file, search = '', initial = saved) {
+async function setup(file, search = '', initial = saved, filteredLibrary = null) {
   const location = new URL('/age/3/' + search, 'https://example.test');
   const history = { state: initial, pushState(state, title, url) {
     this.previous = { state: this.state, url: location.href };
@@ -33,7 +34,8 @@ async function setup(file, search = '', initial = saved) {
   const fit = Object.assign(node('fit'), { dataset: { tab: 'fit' }, classList: { toggle() {} } });
   document.querySelector = s => /^#\w+$/.test(s) || s === '.tabs' ? node(s) : null;
   document.querySelectorAll = s => s === '.tabs button' ? [fit] : [];
-  window.AgeShelfLib = { get: () => null, only: () => false, watch(fn) { window.addEventListener('storage', fn); }, directory: async () => ({}) };
+  window.AgeShelfLib = { get: () => filteredLibrary, only: () => !!filteredLibrary,
+    watch(fn) { window.addEventListener('storage', fn); }, directory: async () => ({}) };
   window.AgeShelfSyncActs = () => {};
   window.AgeShelfLoadHoldings = async () => null;
   window.AgeShelfRead = { all: () => ({}), count: () => 0 };
@@ -68,7 +70,7 @@ for (const [file, query] of [['index', ''], ['year', '?y=2025'], ['perlib', '?ta
     const { history, window, node, attempts, scrolls, click } = await setup(file, query);
     assert.match(node('#listInfo').innerHTML, /listRetry/);
     window.dispatchEvent(new Event('pagehide'));
-    assert.deepEqual(history.state, saved);
+    assert.deepEqual(history.state, savedFor(query));
     await click('#listRetry');
     assert.equal(node('#list').hidden, true);
     assert.deepEqual(scrolls, []);
@@ -79,7 +81,78 @@ for (const [file, query] of [['index', ''], ['year', '?y=2025'], ['perlib', '?ta
     assert.deepEqual(history.state, { grp: saved.grp });
     await click('#moreBtn');
     window.dispatchEvent(new Event('pagehide'));
-    assert.deepEqual(history.state, { ...saved, shown: 300 });
+    assert.deepEqual(history.state, { ...savedFor(query), shown: 300 });
+  });
+}
+
+const library = { code: '111456', name: '우리 도서관' };
+const holdings = new Set(rows.map(([isbn]) => isbn));
+test('소장 조회 실패가 반복돼도 같은 도서관에서 성공한 뒤 한 번만 펼친 목록과 자리를 복원한다', async () => {
+  const { history, window, node, click, scrolls } = await setup(null, '?ce=0', saved, library);
+  assert.equal(node('#list').hidden, true);
+  await click('#libRetry');
+  window.dispatchEvent(new Event('pagehide'));
+  assert.deepEqual(history.state, savedFor('?ce=0', library.code));
+  assert.deepEqual(scrolls, []);
+  window.AgeShelfLoadHoldings = async () => holdings;
+  await click('#libRetry');
+  assert.equal(node('#list').innerHTML.length, 200);
+  assert.deepEqual(scrolls, [14000]);
+  assert.deepEqual(history.state, { grp: saved.grp });
+  await click('fit');
+  assert.equal(node('#list').innerHTML.length, 100);
+  assert.deepEqual(scrolls, [14000]);
+});
+
+test('소장 조회 실패 화면을 떠났다가 새 문서로 돌아오면 같은 도서관의 위치만 복원한다', async () => {
+  const origin = await setup(null, '?ce=0', null, library);
+  origin.window.AgeShelfLoadHoldings = async () => holdings;
+  await origin.click('#libRetry');
+  await origin.click('#moreBtn');
+  origin.ctx.scrollY = 14000;
+  origin.window.dispatchEvent(new Event('pagehide'));
+  assert.equal(origin.ctx.location.search, '?ce=0');
+  const entry = origin.history.state;
+  assert.equal(entry.shown, 200);
+  assert.equal(entry.y, 14000);
+  origin.ctx.document.closest = s => s.startsWith('.grp-more') ? { dataset: { g: 'au', v: '작가' } } : null;
+  origin.ctx.document.dispatchEvent(new Event('click'));
+  await tick();
+  assert.deepEqual(origin.history.previous.state, entry);
+  const failed = await setup(null, '?ce=0', entry, library);
+  await failed.click('#libRetry');
+  failed.window.dispatchEvent(new Event('pagehide'));
+  assert.deepEqual(failed.history.state, entry);
+  for (const target of [library, { code: '711613', name: '다른 도서관' }]) {
+    const { window, node, history, click, scrolls, ctx } = await setup(null, '?ce=0', failed.history.state, target);
+    window.AgeShelfLoadHoldings = async () => holdings;
+    await click('#libRetry');
+    assert.equal(node('#list').innerHTML.length, target === library ? 200 : 100);
+    assert.deepEqual(scrolls, target === library ? [14000] : []);
+    assert.equal(ctx.location.search, '?ce=0');
+    assert.equal(history.state, null);
+  }
+});
+
+for (const change of ['도서관', '정렬']) {
+  test('소장 재시도 중 ' + change + ' 변경 시 이전 응답과 복원 위치를 버린다', async () => {
+    const { history, window, node, click, scrolls } = await setup(null, '', saved, library);
+    const pending = Promise.withResolvers();
+    window.AgeShelfLoadHoldings = () => pending.promise;
+    await click('#libRetry');
+    window.AgeShelfLoadHoldings = async () => null;
+    if (change === '도서관') {
+      window.AgeShelfLib.get = () => ({ code: '711613', name: '다른 도서관' });
+      window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ageshelf.lib' }));
+    } else await click('fit');
+    pending.resolve(holdings);
+    await tick();
+    assert.equal(node('#list').hidden, true);
+    assert.deepEqual(history.state, { grp: saved.grp });
+    window.AgeShelfLoadHoldings = async () => holdings;
+    await click('#libRetry');
+    assert.equal(node('#list').innerHTML.length, 100);
+    assert.deepEqual(scrolls, []);
   });
 }
 
@@ -127,7 +200,7 @@ test('색인이 실패한 사이 다른 탭에서 도서관만 바꾸면 소장 
   window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ageshelf.lib' }));
   await tick();
   assert.equal(node('#libName').textContent, '우리 도서관');
-  assert.deepEqual(history.state, saved);
+  assert.deepEqual(history.state, savedFor());
   await click('#listRetry');
   assert.equal(node('#list').innerHTML.length, 200);
   assert.deepEqual(scrolls, [14000]);
@@ -139,7 +212,7 @@ test('색인 실패 후 미리보기 카드에서 작가 목록을 거쳐 돌아
   ctx.document.closest = s => s.startsWith('.grp-more') ? { dataset: { g: 'au', v: '작가' } } : null;
   ctx.document.dispatchEvent(new Event('click'));
   await tick();
-  assert.deepEqual(history.previous.state, saved);
+  assert.deepEqual(history.previous.state, savedFor());
   history.replaceState(history.previous.state, '', history.previous.url);
   window.dispatchEvent(Object.assign(new Event('popstate'), { state: history.state }));
   await tick();
@@ -159,7 +232,7 @@ test('뒤로 가기 중 다른 탭 조건을 고르면 대기 중인 재시도 �
   ctx.fetch = async (...args) => { await pending.promise; return fetch(...args); };
   await click('#listRetry');
   window.dispatchEvent(new Event('pagehide'));
-  assert.deepEqual(history.state, saved);
+  assert.deepEqual(history.state, savedFor('?y=2025'));
   await click('fit');
   assert.deepEqual(history.state, { grp: saved.grp });
   pending.resolve();

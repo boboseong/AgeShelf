@@ -484,7 +484,7 @@ const tabDesc: Record<string, string> = {
       return filtersActive() ? n : '';
     }
     const clearLibFilter = '<button class="linkbtn" type="button" data-act="libclear">소장 필터 끄기</button>';
-    let renderId = 0, restoreFilter = null;
+    let renderId = 0;
     async function render(retry = false, saved) {
       const id = ++renderId;
       const list = $('#list'), info = $('#listInfo');
@@ -496,13 +496,15 @@ const tabDesc: Record<string, string> = {
       list.setAttribute('aria-busy', 'true');
       document.querySelectorAll('.chip[data-ce] small').forEach(el => { el.textContent = ''; });
       syncUI();
-      // 소장 필터를 끈 채 도서관만 바꾸면 아직 목록을 기다리는 중에도 돌아갈 자리는 같다.
+      // 소장 조회와 목록 파일 모두 재시도 중에는 같은 조건의 복원 위치를 이어받는다.
+      // 소장 필터가 꺼져 있으면 도서관을 바꿔도 목록은 같다.
       // 작가·시리즈를 고른 경우 syncUI가 이미 새 기록을 만들었으므로 이전 기록은 건드리지 않는다.
-      if (!retry && typeof history.state?.y === 'number') {
-        const filter = JSON.stringify([stateURL(), showRead, state.libOnly ? state.lib?.code : null]);
-        if (saved !== undefined) restoreFilter = filter;
-        else if (restoreFilter === filter) saved = history.state;
-        else clearPosition();
+      if (typeof history.state?.y === 'number') {
+        const filter = positionFilter();
+        // 예전 기록은 처음 돌아온 화면의 조건을 붙여 다음 복귀 때부터 비교한다.
+        if (history.state.restoreFilter === undefined) history.replaceState({ ...history.state, restoreFilter: filter }, '');
+        if (history.state.restoreFilter === filter) saved = history.state;
+        else { clearPosition(); saved = undefined; }
       }
       // 색인을 기다리는 동안 같은 조건일 때만 미리 만든 인기순 카드를 보여 준다.
       const showTeaser = !index && state.tab === 'popular' && !state.y && !state.libOnly && !readOn()
@@ -751,7 +753,7 @@ const tabDesc: Record<string, string> = {
       else if (g.dataset.rm) removeCondition(g.dataset.rm, g.dataset.v);
       else {
         // 돌아올 때 같은 자리를 보이도록 지금 기록에 스크롤 위치와 그려 둔 카드 수를 적어 둔다
-        if (current) history.replaceState({ ...(history.state || {}), y: scrollY, shown }, '');
+        savePosition();
         state.au = g.dataset.g === 'au' ? g.dataset.v : ''; state.ser = g.dataset.g === 'ser' ? g.dataset.v : ''; pushNext = true;
       }
       // 작가·시리즈 조건을 ✕ 로 풀어 들어오기 전 목록과 같아지면 뒤로 가기로 — 같은 목록이 기록에 두 번 남지 않고 자리도 되살아난다
@@ -781,10 +783,16 @@ const tabDesc: Record<string, string> = {
     if ('IntersectionObserver' in window) {
       new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting) && !$('#moreBtn').hidden) renderMore(); }, { rootMargin: '600px' }).observe($('#more'));
     }
-    // 뒤로·앞으로 가기: 주소대로 조건을 되살리고, 적어 둔 카드 수만큼 그린 뒤 그 스크롤 위치로
+    // 도서관과 읽은 책 표시 여부는 주소에 넣지 않고 이 방문 기록 안에서만 비교한다.
+    function positionFilter() {
+      return JSON.stringify([stateURL(), showRead, state.libOnly ? state.lib?.code : null]);
+    }
+    function savePosition() {
+      if (!current) return;   // 로딩·실패 화면의 0권으로 돌아갈 자리를 덮지 않는다.
+      history.replaceState({ ...(history.state || {}), y: scrollY, shown, restoreFilter: positionFilter() }, '');
+    }
     function clearPosition() {
-      restoreFilter = null;
-      const { y, shown: n, ...rest } = history.state || {};
+      const { y, shown: n, restoreFilter, ...rest } = history.state || {};
       history.replaceState(Object.keys(rest).length ? rest : null, '');
     }
     function restore(saved) {
@@ -798,10 +806,7 @@ const tabDesc: Record<string, string> = {
     // 상세 페이지 등으로 떠날 때도 자리를 적어 둔다 — 뒤로 와서 페이지가 새로 열리면(목록은 늦게 그려져 브라우저가 자리를 못 찾음) 그 자리로
     // 자리는 이 페이지가 직접 되살린다 — 브라우저 자동 복원은 목록이 그려지기 전에 맨 위로 끝나 버리기도 한다
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-    window.addEventListener('pagehide', () => {
-      if (!current) return;   // 로딩·실패 화면의 0권으로 돌아갈 자리를 덮지 않는다.
-      try { history.replaceState({ ...(history.state || {}), y: scrollY, shown }, ''); } catch {}
-    });
+    window.addEventListener('pagehide', () => { try { savePosition(); } catch {} });
     if (history.state && typeof history.state.y === 'number') render(false, history.state);
     else render();
   </script>
