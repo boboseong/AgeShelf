@@ -136,6 +136,16 @@
   // 선택한 도서관 (localStorage). {code, name, region}
   const LIB_KEY = 'ageshelf.lib';
   const LIB_ONLY_KEY = 'ageshelf.libOnly';  // 저장한 곳이 있어도 직접 켜기 전에는 전체에서 찾는다.
+  // 지역 코드와 주소의 첫 시도명이 다를 수 있다. 별칭은 검색어 전체가 일치할 때만 추가한다.
+  const REGION_ALIASES = {
+    11: ['서울특별시', '서울시'], 21: ['부산광역시', '부산시'], 22: ['대구광역시', '대구시'],
+    23: ['인천광역시', '인천시'], 24: ['광주광역시', '광주시'], 25: ['대전광역시', '대전시'],
+    26: ['울산광역시', '울산시'], 29: ['세종특별자치시', '세종시'], 31: ['경기도'],
+    32: ['강원특별자치도', '강원도'], 33: ['충청북도', '충북도'], 34: ['충청남도', '충남도'],
+    35: ['전북특별자치도', '전라북도', '전북도'], 36: ['전라남도', '전남도'],
+    37: ['경상북도', '경북도'], 38: ['경상남도', '경남도'], 39: ['제주특별자치도', '제주도'],
+  };
+  const ADDRESS_ALIASES = new Map(Object.values(REGION_ALIASES).map(names => [names[0], names]));
   // 공개 목록에는 '-'나 프로토콜을 생략한 도메인이 섞여 있다. 상대 경로로는 열지 않는다.
   function libraryUrl(value) {
     const s = typeof value === 'string' ? value.trim() : '';
@@ -246,7 +256,9 @@
       if (!words[0]) return libs;
       return libs.filter(lib => {
         const key = [lib.name, lib.addr, regionNames[lib.region]].map(s => (s || '').toLowerCase().replace(/\s+/g, '')).join(' ');
-        return words.every(word => key.includes(word));
+        const aliases = REGION_ALIASES[lib.region];
+        const address = ADDRESS_ALIASES.get((lib.addr || '').trim().split(/\s+/, 1)[0]);
+        return words.every(word => key.includes(word) || aliases?.includes(word) || address?.includes(word));
       });
     },
     dist(lat1, lon1, lat2, lon2) {   // km

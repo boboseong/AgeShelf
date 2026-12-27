@@ -412,6 +412,29 @@ test('도서관 이름·주소·시도 약칭의 모든 검색어를 찾고 소�
   assert.equal(find('   '), near);
 });
 
+test('17개 시도의 관용명·정식 명칭과 실제 이름·주소를 함께 검색하고 입력 순서를 보존한다', async () => {
+  const { lib } = setup();
+  const { fields, libs: rows } = JSON.parse(await readFile(new URL('../public/data/libs.json', import.meta.url), 'utf8'));
+  const libs = rows.map(row => Object.fromEntries(fields.map((key, i) => [key, row[i]]))).filter(l => l.n > 0);
+  const { region_names: names } = JSON.parse(await readFile(new URL('../src/data/meta.json', import.meta.url), 'utf8'));
+  const find = q => lib.filterLibraries(libs, q, names);
+  for (const [code, name] of Object.entries(names)) {
+    const common = name + (Number(code) < 30 ? '시' : '도');
+    const matches = find(common);
+    for (const l of libs.filter(l => l.region === code)) assert.ok(matches.includes(l), common + ' ' + l.name);
+  }
+  assert.deepEqual(find('광주시'), libs.filter(l => l.region === '24' || l.addr?.includes('경기도 광주시')));
+  assert.deepEqual(find('경기도 광주시'), libs.filter(l => l.addr?.includes('경기도 광주시')));
+  assert.deepEqual(find('광주광역시'), libs.filter(l => l.region === '24'));
+  assert.deepEqual(find('부산시 남구'), find('부산광역시 남구'));
+  assert.deepEqual(find('강원도'), find('강원특별자치도'));
+  assert.deepEqual(find('전라북도'), find('전북특별자치도'));
+  assert.deepEqual(find('제주도'), find('제주특별자치도'));
+  const original = [{ name: '부산시민도서관', region: '11' }, { name: '시민도서관', region: '21' }];
+  assert.deepEqual(lib.filterLibraries(original, '부산시', names), original);
+  assert.deepEqual(lib.filterLibraries(original, '부산시민', names), [original[0]]);
+});
+
 test('전국 선택기만 주소의 구 이름을 우선해 첫 15곳을 고르고 부분 일치와 이름 검색도 유지한다', async () => {
   const { lib, window, document } = setup();
   const lookup = await readFile(new URL('../src/components/LibraryLookup.astro', import.meta.url), 'utf8');
