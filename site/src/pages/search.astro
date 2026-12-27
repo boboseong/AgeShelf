@@ -44,7 +44,7 @@ const nBooks: number = searchMeta.n;
     <div class="ffoot" id="filterFoot" hidden><button class="linkbtn" type="button" id="clearFilters">필터 지우기</button></div>
   </details>
   <LibraryStatus />
-  <p class="sub" id="count" role="status">불러오는 중…</p>
+  <p class="sub" id="count" role="status" tabindex="-1">불러오는 중…</p>
   <a class="sub" id="sharedBook" hidden></a>
   <div id="out" class="grid"></div>
   <div id="kwHead" class="kwhead" hidden></div>
@@ -57,6 +57,7 @@ const nBooks: number = searchMeta.n;
     .sbox label input { width:18px; height:18px; margin:0; accent-color:var(--accent2); }
     #count { margin-bottom:12px; }
     #count:empty { display:none; }
+    #titleRetry { min-height:32px; white-space:nowrap; }
     #sharedBook { display:block; padding:12px 0; color:var(--accent2); text-decoration:underline; }
     .kwhead { margin:24px 0 12px; font-size:15px; font-weight:600; }
     #out:empty + .kwhead { margin-top:0; }
@@ -455,8 +456,8 @@ const nBooks: number = searchMeta.n;
       changed();
     });
     if (!restoring) $('#q').focus({ preventScroll: true });
-    async function getJSON(name) {
-      const r = await fetch(`${base}/data/search/${name}?v=${v}`);
+    async function getJSON(name, options) {
+      const r = await fetch(`${base}/data/search/${name}?v=${v}`, options);
       if (!r.ok) throw new Error('search: ' + r.status);
       const data = await r.json();
       if (name === 'kw.json') { // astro dev에서만 키워드 원문으로 강조 문구를 그린다.
@@ -465,12 +466,17 @@ const nBooks: number = searchMeta.n;
       }
       return data;
     }
-    async function loadTitle() {
-      $('#count').textContent = '색인 불러오는 중…';
+    async function loadTitle(retry = false) {
+      const info = $('#count');
+      info.textContent = '색인 불러오는 중…';
       if (loading) return;
       loading = true;
+      const controller = new AbortController();
       try {
-        const [j, { expandIds, basicMatcher, keywordSearch }] = await Promise.all([getJSON('title.json'), window.AgeShelfLib.catalog(base)]);
+        const [j, { expandIds, basicMatcher, keywordSearch }] = await Promise.all([
+          getJSON('title.json', { cache: retry ? 'reload' : 'default', signal: controller.signal }),
+          window.AgeShelfLib.catalog(base),
+        ]);
         const ids = expandIds(j.i);
         rows = j.t.map((t, r) => ({
           r, isbn: ids[r], title: t, authors: j.a[r], pub: j.pubs[j.p[r]] || '', total: j.c[r],
@@ -483,7 +489,16 @@ const nBooks: number = searchMeta.n;
         window.__searchTiming.title = Math.round(performance.now() - t0);
         render();
       } catch (e) {
-        $('#count').textContent = '색인을 불러오지 못했습니다.';
+        controller.abort();  // 모듈이 먼저 실패했으면 진행 중인 색인 전송을 재시도 전에 중단한다.
+        info.textContent = '제목 색인을 불러오지 못했습니다.';
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'linkbtn'; button.id = 'titleRetry'; button.textContent = '제목 검색 다시 시도';
+        button.addEventListener('click', () => {
+          info.focus({ preventScroll: true });
+          loadTitle(true);
+        }, { once: true });
+        info.append(' ', button);
+        if (retry && document.activeElement === info) button.focus({ preventScroll: true });
         console.error(e);
       } finally { loading = false; }
     }

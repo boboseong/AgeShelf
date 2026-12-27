@@ -15,12 +15,15 @@ const title = {
 const keywords = { r: ids.map((_, i) => i ? 1 : 0), kw: ids.map(() => '달') };
 const link = (rank, shown = 120, q = '엄마') => '/search/?q=' + encodeURIComponent(q) + '&shown=' + shown + '#isbn=' + ids[rank - 1];
 
-async function search(url, held, saved, index = title) {
+async function search(url, held, saved, index = title, setup) {
   const location = new URL(url, 'https://example.test');
   const history = { state: { search: saved }, replaceState(state, _, url) { this.state = state; location.href = new URL(url, location).href; } };
   const window = new EventTarget(), document = new EventTarget(), nodes = new Map(), frames = new Set();
   class Element extends EventTarget {
-    focus() {}
+    focus(options) { document.activeElement = this; this.preventScroll = options?.preventScroll; }
+    set textContent(value) { this.text = value; this.button = null; }
+    get textContent() { return this.text; }
+    append(_, button) { this.button = button; }
     getBoundingClientRect() { return { bottom: 50 }; }
     set innerHTML(html) { this.children = []; }
   }
@@ -31,18 +34,20 @@ async function search(url, held, saved, index = title) {
   const cards = () => [...node('#out').children, ...node('#kwOut').children];
   node('#sharedBook').hidden = true;
   document.documentElement = { style: {}, scrollHeight: 5000 };
+  document.createElement = () => new Element();
   document.querySelectorAll = () => [];
   document.querySelector = s => s.startsWith('a.card') ? cards().find(c => s.includes(c.dataset.isbn)) : node(s);
   window.AgeShelfLib = { get: () => ({ code: '111314', name: '서울도서관' }), only: () => !!held, watch() {}, catalog: async () => catalog };
   window.AgeShelfLoadHoldings = async () => held;
   let timer;
   const ctx = {
-    window, document, history, location, URLSearchParams, CSS: { escape: String }, base: '', nBooks: index.i.length,
+    window, document, history, location, URLSearchParams, AbortController, CSS: { escape: String }, base: '', nBooks: index.i.length,
     console, performance, innerHeight: 800, scrollY: 0, scrollBy: (_, dy) => { ctx.scrollY += dy; },
     setTimeout: fn => timer = fn, clearTimeout() {},
     requestAnimationFrame(fn) { frames.add(fn); return fn; }, cancelAnimationFrame: fn => frames.delete(fn),
     fetch: async url => ({ ok: true, json: async () => url.includes('title.json') ? index : keywords }),
   };
+  setup?.(ctx);
   runInNewContext(script, ctx);
   ctx.append = (box, list, from, n) => {
     const batch = list.slice(from, from + n);
@@ -187,4 +192,96 @@ test('공개 색인의 여러 단어 검색은 제목 안에서 이어진 문구
       assert.equal(location.hash, '#isbn=' + moved.isbn);
     }
   }
+});
+
+test('제목 색인 실패를 다시 시도할 때 중복 요청 없이 검색어·그림책·소장 필터와 공유 ISBN을 복원한다', async () => {
+  const index = { ...title, x: ids.map(() => 1) }, held = new Set(ids.filter((_, i) => i % 2));
+  const url = link(444).replace('&shown', '&pic=1&shown');
+  const pending = Promise.withResolvers(), requests = [], errors = [];
+  const { node, ctx, draw, location, keywords } = await search(url, held, null, index, ctx => {
+    ctx.console = { error: e => errors.push(e.message) };
+    ctx.fetch = async (url, options) => {
+      if (url.includes('kw.json')) return { ok: false, status: 502 };
+      requests.push(options?.cache);
+      if (requests.length === 1) return { ok: false, status: 503 };
+      if (requests.length === 2) return pending.promise;
+      return { ok: true, json: async () => index };
+    };
+  });
+  const info = node('#count'), first = info.button;
+  assert.equal(first?.id, 'titleRetry');
+  first.dispatchEvent(new Event('click'));
+  first.dispatchEvent(new Event('click'));
+  assert.equal(requests.length, 2);
+  assert.equal(info.button, null);
+  assert.equal(ctx.document.activeElement, info);
+  assert.equal(info.preventScroll, true);
+  pending.resolve({ ok: false, status: 504 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(info.button.id, 'titleRetry');
+  assert.equal(ctx.document.activeElement, info.button);
+  info.button.dispatchEvent(new Event('click'));
+  await new Promise(resolve => setImmediate(resolve));
+  draw();
+  assert.deepEqual(requests.slice(1), ['reload', 'reload']);
+  assert.equal(info.button, null);
+  assert.equal(ctx.document.activeElement, info);
+  assert.equal(location.pathname + location.search + location.hash, url.replace('shown=120', 'shown=240'));
+  assert.equal(node('#libOnly').checked, true);
+  assert.equal(node('#picOnly').checked, true);
+  assert.equal(ctx.scrollY, 22200 - 58);
+  await keywords();
+  assert.equal(info.button.id, 'kwRetry');
+  info.button.dispatchEvent(new Event('click'));
+  assert.equal(requests.length, 3);
+  assert.deepEqual(errors, ['search: 503', 'search: 504', 'search: 502']);
+});
+
+test('검색 모듈도 다시 요청하고 사용자가 옮긴 초점은 반복 실패 뒤에도 유지한다', async () => {
+  let attempts = 0;
+  const { node, ctx, cards } = await search('/search/?pic=1', null, null, { ...title, x: [1] }, ctx => {
+    ctx.console = { error() {} };
+    ctx.window.AgeShelfLib.catalog = async () => {
+      if (++attempts < 3) throw new Error('offline');
+      return catalog;
+    };
+  });
+  const info = node('#count');
+  assert.equal(info.button?.id, 'titleRetry');
+  assert.equal(ctx.document.activeElement, node('#q'));
+  info.button.dispatchEvent(new Event('click'));
+  node('#q').focus();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ctx.document.activeElement, node('#q'));
+  info.button.dispatchEvent(new Event('click'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(attempts, 3);
+  assert.equal(info.button, null);
+  assert.equal(cards().length, 1);
+});
+
+test('모듈이 먼저 실패하면 전송 중인 제목 색인을 중단한 뒤에만 재시도한다', async () => {
+  const events = [];
+  let attempts = 0;
+  const { node, cards } = await search('/search/?q=엄마', null, null, title, ctx => {
+    ctx.console = { error() {} };
+    ctx.window.AgeShelfLib.catalog = async () => {
+      if (++attempts === 1) throw new Error('offline');
+      return catalog;
+    };
+    ctx.fetch = async (url, options) => {
+      events.push('fetch');
+      if (events.length === 1) return new Promise((_, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          events.push('abort');
+          reject(options.signal.reason);
+        });
+      });
+      return { ok: true, json: async () => title };
+    };
+  });
+  node('#count').button.dispatchEvent(new Event('click'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ['fetch', 'abort', 'fetch']);
+  assert.equal(cards().length, 60);
 });
