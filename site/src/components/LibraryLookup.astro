@@ -41,6 +41,15 @@ const regionNames = (meta as any).region_names ?? {};
       if (token !== request) return;
       const matches = L.filterLibraries(dir.libs, query, regionNames).filter(lib => lib.n > 0);
       if (!matches.length) { message.textContent = '이름이나 주소가 일치하는 도서관이 없어요.'; return; }
+      // 선택기에서만 '남구'를 '강남구'보다 먼저 보여 준다. 동점과 상세의 거리순은 그대로 둔다.
+      const places = query.split(/\s+/).filter(word => /^[가-힣0-9]+[도시군구읍면동리]$/.test(word));
+      if (places.length) {
+        const score = new Map(matches.map(lib => {
+          const parts = (lib.addr || '').split(/\s+/);
+          return [lib, places.filter(word => parts.includes(word)).length];
+        }));
+        matches.sort((a, b) => score.get(b) - score.get(a));
+      }
       choices = matches.slice(0, limit);
       message.textContent = matches.length > limit ? `${matches.length}곳 중 ${limit}곳 표시 · 이름이나 지역을 더 입력해 주세요.` : `${matches.length}곳 중 저장할 도서관을 골라 주세요.`;
       choices.forEach((lib, i) => {

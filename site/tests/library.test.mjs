@@ -411,3 +411,32 @@ test('도서관 이름·주소·시도 약칭의 모든 검색어를 찾고 소�
   assert.deepEqual(find('서울 울진군'), []);
   assert.equal(find('   '), near);
 });
+
+test('전국 선택기만 주소의 구 이름을 우선해 첫 15곳을 고르고 부분 일치와 이름 검색도 유지한다', async () => {
+  const { lib, window, document } = setup();
+  const lookup = await readFile(new URL('../src/components/LibraryLookup.astro', import.meta.url), 'utf8');
+  const { fields, libs: rows } = JSON.parse(await readFile(new URL('../public/data/libs.json', import.meta.url), 'utf8'));
+  const libs = rows.map(row => Object.fromEntries(fields.map((key, i) => [key, row[i]])));
+  const { region_names: regionNames } = JSON.parse(await readFile(new URL('../src/data/meta.json', import.meta.url), 'utf8'));
+  lib.directory = async () => ({ libs });
+  const message = {}, names = [];
+  const field = Object.assign(new EventTarget(), { parentElement: { querySelector: () => message }, setAttribute() {}, removeAttribute() {} });
+  const box = Object.assign(new EventTarget(), { replaceChildren() { names.length = 0; }, appendChild(option) { names.push(option.name); } });
+  document.getElementById = id => id === 'libQuery' ? field : box;
+  document.createElement = () => ({ dataset: {}, setAttribute() {}, append(name) { this.name = name.textContent; } });
+  runInNewContext(lookup.match(/<script is:inline [^>]+>([\s\S]*?)<\/script>/)[1], { window, document, id: 'libQuery', regionNames });
+  for (const q of ['남구', '동구', '북구', '북구 어린이', '부산광역시 서구', '어린이도서관', '서울 종로구']) {
+    const matches = lib.filterLibraries(libs, q, regionNames).filter(l => l.n > 0);
+    const district = q.split(' ').find(w => w.endsWith('구'));
+    const exact = l => (l.addr || '').split(/\s+/).includes(district);
+    const expected = [...matches.filter(exact), ...matches.filter(l => !exact(l))];
+    field.value = q;
+    field.dispatchEvent(new Event('input'));
+    await settled();
+    assert.deepEqual(names, expected.slice(0, 15).map(l => l.name), q);
+    assert.ok(message.textContent.includes(`${matches.length}곳`), q);
+    // 상세에서는 거리가 가까운 부분 일치 도서관이 더 앞에 있어야 한다.
+    const near = [...matches.filter(l => !exact(l)), ...matches.filter(exact)];
+    assert.deepEqual(lib.filterLibraries([...near], q, regionNames), near, q);
+  }
+});
