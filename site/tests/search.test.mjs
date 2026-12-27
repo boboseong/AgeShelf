@@ -15,7 +15,7 @@ const title = {
 const keywords = { r: ids.map((_, i) => i ? 1 : 0), kw: ids.map(() => '달') };
 const link = (rank, shown = 120, q = '엄마') => '/search/?q=' + encodeURIComponent(q) + '&shown=' + shown + '#isbn=' + ids[rank - 1];
 
-async function search(url, held, saved) {
+async function search(url, held, saved, index = title) {
   const location = new URL(url, 'https://example.test');
   const history = { state: { search: saved }, replaceState(state, _, url) { this.state = state; location.href = new URL(url, location).href; } };
   const window = new EventTarget(), document = new EventTarget(), nodes = new Map(), frames = new Set();
@@ -37,11 +37,11 @@ async function search(url, held, saved) {
   window.AgeShelfLoadHoldings = async () => held;
   let timer;
   const ctx = {
-    window, document, history, location, URLSearchParams, CSS: { escape: String }, base: '', nBooks: ids.length,
+    window, document, history, location, URLSearchParams, CSS: { escape: String }, base: '', nBooks: index.i.length,
     console, performance, innerHeight: 800, scrollY: 0, scrollBy: (_, dy) => { ctx.scrollY += dy; },
     setTimeout: fn => timer = fn, clearTimeout() {},
     requestAnimationFrame(fn) { frames.add(fn); return fn; }, cancelAnimationFrame: fn => frames.delete(fn),
-    fetch: async url => ({ ok: true, json: async () => url.includes('title.json') ? title : keywords }),
+    fetch: async url => ({ ok: true, json: async () => url.includes('title.json') ? index : keywords }),
   };
   runInNewContext(script, ctx);
   ctx.append = (box, list, from, n) => {
@@ -156,4 +156,35 @@ test('직접 더 펼친 뒤 돌아온 목록은 공유 주소 한도보다 커�
   assert.equal(local.cards().length, 1620);
   assert.equal(local.ctx.scrollY, 160000 - 102);
   assert.equal(local.ctx.document.activeElement.dataset.isbn, ids[1599]);
+});
+
+test('공개 색인의 여러 단어 검색은 제목 안에서 이어진 문구만 승격하고 기존 대출순·권수·공유 위치를 보존한다', async () => {
+  const index = JSON.parse(await readFile(new URL('../public/data/search/title.json', import.meta.url), 'utf8'));
+  const { ctx, location, draw, cards } = await search('/search/?q=엄마', null, null, index);
+  const rows = Array.from(runInNewContext('rows', ctx));
+  const navigate = (q, isbn) => {
+    location.search = new URLSearchParams({ q });
+    location.hash = isbn ? 'isbn=' + isbn : '';
+    ctx.window.dispatchEvent(new Event('popstate'));
+    draw();
+    return Array.from(runInNewContext('hits', ctx), b => b.isbn);
+  };
+  for (const q of ['나무 이야기', '곰 책', '공룡 책', ' 아기  \t곰 ', '백희나 알사탕', ' 나무이야기 ', '엄마']) {
+    const matches = catalog.basicMatcher(q), phrase = catalog.norm(q);
+    const old = rows.filter(b => matches(b.key)).sort((a, b) => (catalog.norm(b.title).startsWith(phrase)
+      - catalog.norm(a.title).startsWith(phrase)) || b.total - a.total);
+    const starts = old.filter(b => catalog.norm(b.title).startsWith(phrase));
+    const rest = old.slice(starts.length);
+    const middle = rest.filter(b => catalog.norm(b.title).includes(phrase));
+    const scattered = rest.filter(b => !catalog.norm(b.title).includes(phrase));
+    const expected = /\s/.test(q.trim()) ? [...starts, ...middle, ...scattered] : old;
+    assert.deepEqual(navigate(q), expected.map(b => b.isbn), q);
+    if (q === '나무 이야기') {
+      const moved = old.slice(0, 60).find(b => expected.indexOf(b) >= 60);
+      assert.ok(moved);
+      navigate(q, moved.isbn);
+      assert.equal(cards()[expected.indexOf(moved)].getBoundingClientRect().top, 58);
+      assert.equal(location.hash, '#isbn=' + moved.isbn);
+    }
+  }
 });
