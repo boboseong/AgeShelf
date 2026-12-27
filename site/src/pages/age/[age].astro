@@ -616,12 +616,21 @@ const tabDesc: Record<string, string> = {
         if (id === pickerRequest) libChoices([], '도서관 목록을 불러오지 못했습니다');
       }
     }
+    function updateLibrary(lib, only, refocus) {
+      // 소장 필터를 계속 끈 상태라면 준비된 목록에는 도서관 링크만 바뀐다.
+      const keep = current !== null && !state.libOnly && !only;
+      state.lib = lib; state.libOnly = only;
+      if (keep) {
+        syncLibBar();
+        window.AgeShelfLoadHoldings(lib?.code, false);
+      } else render();
+      if (refocus) $(lib ? '#libChange' : '#libOpen').focus({ preventScroll: keep });
+    }
     function selectLib(code, name, region) {
-      state.lib = code ? { code, name, region } : null; window.AgeShelfLib.set(state.lib);
-      if (!code) state.libOnly = false;
+      const lib = code ? { code, name, region } : null;
+      window.AgeShelfLib.set(lib);
       showPicker(null);
-      render();
-      $(state.lib ? '#libChange' : '#libOpen').focus();
+      updateLibrary(lib, !!lib && state.libOnly, true);
     }
     function setLibOnly(on) {
       state.libOnly = on;
@@ -632,18 +641,17 @@ const tabDesc: Record<string, string> = {
     $('#libRetry').addEventListener('click', () => render(true));
     window.AgeShelfLib.watch(() => {
       const lib = window.AgeShelfLib.get(), only = window.AgeShelfLib.only();
-      if (lib?.code === state.lib?.code && lib?.name === state.lib?.name && only === state.libOnly) { syncLibBar(); return; }
-      const refocus = lib?.code !== state.lib?.code && $('#libBar')?.contains(document.activeElement);
-      if (lib?.code !== state.lib?.code) {
+      const changedCode = lib?.code !== state.lib?.code, changedLib = changedCode || lib?.name !== state.lib?.name;
+      if (!changedLib && only === state.libOnly) { syncLibBar(); return; }
+      const refocus = changedCode && $('#libBar')?.contains(document.activeElement);
+      if (changedCode) {
         showPicker(null);
         if ($('#libRegion')) $('#libRegion').value = '';
         if ($('#libSelect')) { $('#libSelect').value = ''; $('#libSelect').disabled = true; }
-        window.AgeShelfSyncActs();
         if (lib) window.AgeShelfLib.directory(base).then(() => window.AgeShelfSyncActs()).catch(() => {});
       }
-      state.lib = lib; state.libOnly = only;
-      render();
-      if (refocus) $(lib ? '#libChange' : '#libOpen').focus();
+      if (changedLib) window.AgeShelfSyncActs();
+      updateLibrary(lib, only, refocus);
     });
     function toggleRegion(e) {
       if (e.currentTarget.getAttribute('aria-expanded') === 'true') return closePicker();

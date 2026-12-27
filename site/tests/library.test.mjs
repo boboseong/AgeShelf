@@ -43,29 +43,35 @@ function copyPage(clipboard) {
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
 // 두 화면의 실제 선택 이벤트를 실행하고, 브라우저가 닫힌 select에서 발생시키는 change를 재현한다.
-async function picker(prefix) {
+async function picker(prefix, { only = true, ready = true } = {}) {
   const age = prefix === 'lib';
   const page = await readFile(new URL('../src/pages/' + (age ? 'age/[age]' : 'shelf') + '.astro', import.meta.url), 'utf8');
   const start = page.indexOf('let pickerRequest = 0;');
   const end = page.indexOf(age ? "document.querySelectorAll('.chip[data-f]')" : 'function showKind(', start);
-  const { window, lib, document } = setup(), nodes = new Map();
+  const { window, lib, document, storage } = setup(), nodes = new Map();
   const $ = id => {
     if (!nodes.has(id)) nodes.set(id, Object.assign(new EventTarget(), {
       value: '', parentElement: {}, setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k]; },
-      focus() { document.activeElement = this; }, replaceChildren() { this.value = ''; }, add() {},
+      focus(opts) { document.activeElement = this; this.preventScroll = opts?.preventScroll; },
+      contains: () => false, replaceChildren() { this.value = ''; }, add() {},
     }));
     return nodes.get(id);
   };
   const el = name => $('#' + prefix + name);
   el('Pick').hidden = true;
   el('Query').addEventListener('ageshelf:reset', () => { el('Query').value = ''; });
-  const current = { ...saved, n: 1, lat: 37, lon: 127 };
-  lib.directory = async () => ({ libs: [current] });
-  lib.setOnly(true);
+  const candidate = { ...saved, n: 1, lat: 37, lon: 127 };
+  lib.directory = async () => ({ libs: [candidate] });
+  lib.setOnly(only);
+  const updates = { renders: 0, bars: [], loads: [], links: [] };
+  const state = { lib: saved, libOnly: only };
+  window.AgeShelfLoadHoldings = (code, filter) => updates.loads.push([code, filter]);
+  window.AgeShelfSyncActs = () => updates.links.push(lib.get()?.code);
   const navigator = { geolocation: { getCurrentPosition: cb => cb({ coords: { latitude: 37, longitude: 127 } }) } };
   runInNewContext(page.slice(start, end), {
-    window, document, $, L: lib, state: { lib: saved, libOnly: true }, base: '', esc: String, Event, navigator,
-    Option: class { dataset = {}; }, render() {}, renderWant() {},
+    window, document, $, L: lib, state, current: ready ? [] : null, base: '', esc: String, Event, navigator,
+    Option: class { dataset = {}; }, render() { updates.renders++; }, renderWant() {},
+    syncLibBar() { updates.bars.push(state.lib?.name); },
   });
   const click = name => { if (!el(name).disabled) el(name).dispatchEvent(new Event('click')); };
   const change = code => {
@@ -74,8 +80,41 @@ async function picker(prefix) {
     sel.selectedOptions = [{ textContent: '새 도서관', dataset: { name: '새 도서관', region: '11' } }];
     sel.dispatchEvent(new Event('change'));
   };
-  return { lib, document, el, click, change };
+  return { lib, document, el, click, change, updates, window, storage };
 }
+
+test('소장 필터를 끈 목록에서는 도서관 저장·해제·다른 탭 변경·뒤로 가기가 표시와 소장 링크만 갱신한다', async () => {
+  const { el, click, change, updates, window, storage } = await picker('lib', { only: false });
+  click('Change'); await settled();
+  change('111431'); click('Apply');
+  assert.equal(el('Change').preventScroll, true);
+  assert.equal(updates.links.at(-1), '111431');
+  click('Clear');
+  assert.equal(el('Open').preventScroll, true);
+  assert.equal(updates.links.at(-1), undefined);
+  storage.set('ageshelf.lib', JSON.stringify(saved));
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ageshelf.lib' }));
+  assert.equal(updates.links.at(-1), saved.code);
+  storage.set('ageshelf.lib', JSON.stringify({ ...saved, name: '다른 도서관', code: '111108' }));
+  window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  assert.equal(updates.links.at(-1), '111108');
+  assert.deepEqual(updates.bars, ['새 도서관', undefined, saved.name, '다른 도서관']);
+  assert.deepEqual(updates.loads, [['111431', false], [undefined, false], [saved.code, false], ['111108', false]]);
+  assert.equal(updates.renders, 0);
+});
+
+test('준비 전 목록과 소장 필터가 켜지거나 풀리는 목록에서는 기존처럼 결과를 다시 구한다', async () => {
+  const pending = await picker('lib', { only: false, ready: false });
+  pending.click('Clear');
+  assert.equal(pending.updates.renders, 1);
+  const { click, updates, lib, window } = await picker('lib', { only: false });
+  lib.setOnly(true);
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: 'ageshelf.libOnly' }));
+  assert.equal(updates.renders, 1);
+  click('Clear');
+  assert.equal(updates.renders, 2);
+  assert.deepEqual(updates.loads, []);
+});
 
 for (const [prefix, mode] of [['lib', 'Near'], ['lib', 'Change'], ['wt', 'Change']]) {
   test(`${prefix} ${mode}에서 탐색·닫기는 저장하지 않고 직접 확정할 때만 저장하고 초점을 돌린다`, async () => {
