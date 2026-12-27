@@ -1,4 +1,4 @@
-<p id="libStatus" class="sub" role="status" hidden>
+<p id="libStatus" class="sub" role="status" tabindex="-1" hidden>
   <span id="libLoading">도서관 소장 목록을 불러오는 중…</span>
   <span id="libFailed" hidden>
     도서관 소장 목록을 불러오지 못했습니다.
@@ -11,23 +11,43 @@
     const status = document.getElementById('libStatus');
     const loading = document.getElementById('libLoading');
     const failed = document.getElementById('libFailed');
+    const retry = document.getElementById('libRetry');
     const off = document.getElementById('libFilterOff');
-    off.addEventListener('click', () => document.getElementById('libOnly').click());
+    const filter = document.getElementById('libOnly');
+    off.addEventListener('click', () => {
+      if (document.activeElement === off) filter.focus({ preventScroll: true });
+      filter.click();
+    });
+    function hideStatus() {
+      // 조회 도중 다른 곳으로 이동했다면 그곳에 초점을 유지한다.
+      if (status.contains(document.activeElement)) {
+        filter?.focus({ preventScroll: true });
+        // 다른 탭에서 도서관을 해제하면 체크박스도 숨겨진다.
+        if (status.contains(document.activeElement)) document.querySelector('#libOpen, #q, #listInfo')?.focus({ preventScroll: true });
+      }
+      status.hidden = true;
+    }
     // 실패는 null, 조회에 성공했지만 소장 책이 없는 경우는 빈 Set으로 구별한다.
     let request = 0;
     window.AgeShelfLoadHoldings = async (code, only) => {
       const id = ++request;
-      status.hidden = !code;
-      if (!code) return null;
+      if (!code) { hideStatus(); return null; }
+      status.hidden = false;
       loading.hidden = false;
+      const refocus = failed.contains(document.activeElement);
       failed.hidden = true;
       off.hidden = !only;
+      if (refocus) status.focus({ preventScroll: true });
       try {
         const held = await window.AgeShelfLib.holdings(window.__base, code);
-        if (id === request) status.hidden = true;
+        if (id === request) hideStatus();
         return held;
       } catch {
-        if (id === request) { loading.hidden = true; failed.hidden = false; }
+        if (id === request) {
+          loading.hidden = true;
+          failed.hidden = false;
+          if (document.activeElement === status) retry.focus({ preventScroll: true });
+        }
         return null;
       }
     };
