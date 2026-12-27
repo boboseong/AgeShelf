@@ -15,17 +15,103 @@ test('소장 범위는 사이트 전체 권수와 소장 기록이 있는 권수
   assert.doesNotMatch(holdingCoverage({ n_books_total: 100 }), /권|undefined|NaN/);
 });
 
-function setup(fetch) {
+function setup(fetch, globals = {}) {
   const storage = new Map([['ageshelf.lib', JSON.stringify(saved)]]);
   const window = new EventTarget();
   const document = new EventTarget();
   document.querySelectorAll = () => [];
   const localStorage = { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) };
-  runInNewContext(source, { window, document, localStorage, fetch });
+  runInNewContext(source, { window, document, localStorage, fetch, ...globals });
   const lib = window.AgeShelfLib;
   lib.directory = async () => ({ libs: [] });
-  return { lib, storage, window };
+  return { lib, storage, window, document };
 }
+
+function copyPage(clipboard) {
+  const timers = new Set(), opened = [], close = {};
+  const { lib, window, document, storage } = setup(undefined, {
+    navigator: { clipboard }, setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn),
+  });
+  const toast = { hidden: true, querySelector: () => close };
+  document.getElementById = id => id === 'copyToast' ? toast : { querySelector: () => null };
+  const branch = { ...saved, search: 'https://example.test/search' };
+  window.__libsDir = { libs: [branch] };
+  window.open = (...args) => { opened.push(args); };
+  return { lib, window, toast, close, opened, timers, branch, storage };
+}
+
+const settled = () => new Promise(resolve => setImmediate(resolve));
+
+test('제목 복사형은 새 탭을 즉시 열고 복사가 완료돼야 성공을 알린다', async () => {
+  const pending = Promise.withResolvers();
+  const written = [];
+  const { lib, toast, opened, timers } = copyPage({ writeText: t => { written.push(t); return pending.promise; } });
+  lib.search('123', '(시리즈) 구름빵 : 부제');
+  assert.deepEqual(written, ['구름빵']);
+  assert.deepEqual(opened, [['https://example.test/search', '_blank']]);
+  assert.equal(toast.hidden, true);
+  pending.resolve();
+  await settled();
+  assert.match(toast.textContent, /구름빵.*복사했습니다/);
+  assert.equal(toast.hidden, false);
+  assert.equal(timers.size, 1);
+});
+
+test('클립보드 미지원·동기 예외·권한 거부 시 직접 복사할 제목과 ISBN은 닫을 때까지 남는다', async () => {
+  for (const clipboard of [undefined, {}, { writeText() {} }, { writeText() { throw Error(); } }, { writeText: async () => { throw Error(); } }]) {
+    const { lib, toast, opened, timers, close } = copyPage(clipboard);
+    lib.search('9780000000001', '(시리즈) <구름빵> : 부제');
+    assert.equal(opened.length, 1);
+    await settled();
+    assert.equal(toast.hidden, false);
+    assert.doesNotMatch(toast.textContent || '', /복사했습니다/);
+    assert.match(toast.innerHTML, /실패.*<b>&lt;구름빵&gt;<\/b>.*ISBN <b>9780000000001<\/b>/);
+    assert.equal(timers.size, 0);
+    close.onclick();
+    assert.equal(toast.hidden, true);
+  }
+});
+
+test('늦은 복사 응답은 다음 검색이나 다른 알림을 덮지 않는다', async () => {
+  const pending = Promise.withResolvers();
+  const { lib, window, toast, branch } = copyPage({ writeText: () => pending.promise });
+  const first = lib.copyTitle('첫 책', '1');
+  branch.search = '';
+  lib.search('2', '다음 책');
+  pending.resolve();
+  await first;
+  assert.match(toast.textContent, /온라인 검색 주소가 없습니다/);
+  const next = lib.copyTitle('이전 책', '3');
+  window.AgeShelfReadToast('빌릴 책에 담았어요');
+  await next;
+  assert.equal(toast.hidden, true);
+});
+
+test('다른 탭에서 도서관을 바꾸면 이전 복사의 늦은 성공·실패 알림을 모두 무시한다', async () => {
+  for (const type of ['storage', 'pageshow']) for (const result of ['resolve', 'reject']) {
+    const pending = Promise.withResolvers();
+    const { lib, window, toast, storage } = copyPage({ writeText: () => pending.promise });
+    lib.search('1', '첫 책');
+    storage.set('ageshelf.lib', JSON.stringify({ ...saved, code: '111108' }));
+    window.dispatchEvent(Object.assign(new Event(type), { key: 'ageshelf.lib', persisted: true }));
+    pending[result]();
+    await settled();
+    assert.equal(toast.hidden, true, type + ' ' + result);
+  }
+});
+
+test('뒤로 가기나 탭 동기화 시 같은 도서관의 수동 안내는 유지하고 바뀐 도서관의 안내만 닫는다', async () => {
+  for (const type of ['pageshow', 'storage']) {
+    const { lib, window, toast, storage } = copyPage();
+    const sync = () => window.dispatchEvent(Object.assign(new Event(type), { key: 'ageshelf.lib', persisted: true }));
+    await lib.copyTitle('첫 책', '1');
+    sync();
+    assert.equal(toast.hidden, false, type);
+    storage.set('ageshelf.lib', JSON.stringify({ ...saved, code: '111108' }));
+    sync();
+    assert.equal(toast.hidden, true, type);
+  }
+});
 
 test('기존 저장만으로는 소장 필터가 켜지지 않고 필터를 꺼도 저장은 남는다', () => {
   const { lib, storage } = setup();

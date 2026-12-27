@@ -144,6 +144,13 @@
     return r.json();
   };
   let heldIds, holdings, catalogAttempt = 0;
+  let copyRequest = 0, copyLibCode;
+  function clearCopyNotice() {
+    // 새 검색이나 다른 알림 뒤에 이전 클립보드 응답이 도착할 수 있다.
+    ++copyRequest;
+    const el = document.getElementById?.('copyToast');
+    if (el) el.hidden = true;
+  }
   window.AgeShelfLib = {
     get() {
       try {
@@ -152,6 +159,7 @@
       } catch { return null; }
     },
     set(v) {
+      clearCopyNotice();
       try { v ? localStorage.setItem(LIB_KEY, JSON.stringify(v)) : localStorage.removeItem(LIB_KEY); } catch (e) {}
       if (!v) this.setOnly(false);
       window.AgeShelfSyncActs?.();
@@ -264,10 +272,20 @@
       }
       document.body.appendChild(f); f.submit(); f.remove();
     },
-    copyTitle(title) {
+    clearCopyNotice,
+    async copyTitle(title, isbn) {
+      clearCopyNotice();
+      const request = copyRequest;
+      copyLibCode = this.get()?.code;
       const t = this.shortTitle(title);
-      try { navigator.clipboard?.writeText(t)?.catch(() => {}); } catch (e) { /* 무시 */ }
-      window.AgeShelfToast(`“${t}” 를 복사했습니다. 도서관 검색창에 붙여 넣으세요.`);
+      let copied = false;
+      try {
+        const write = t && navigator.clipboard?.writeText?.(t);
+        if (typeof write?.then === 'function') { await write; copied = true; }
+      } catch { /* 미지원·권한 거부 시 직접 선택할 수 있게 한다. */ }
+      if (request !== copyRequest || copyLibCode !== this.get()?.code) return;
+      if (copied) window.AgeShelfToast(`“${t}”를 복사했습니다. 도서관 검색창에 붙여 넣으세요.`);
+      else window.AgeShelfToast('자동 복사에 실패했습니다. 제목이나 ISBN을 직접 복사해 검색해 주세요.', { title: t, isbn });
     },
     // 선택한 도서관에서 이 책 검색 (클릭 핸들러 안에서 바로 불러야 팝업 차단에 안 걸린다 → 도서관 목록은 미리 받아 둔다)
     search(isbn, title) {
@@ -275,17 +293,31 @@
       const l = window.__libsDir?.libs.find((x) => x.code === lib.code);
       if (!l) { this.directory().catch(() => {}); window.AgeShelfToast('도서관 정보를 불러오는 중입니다. 잠시 후 다시 눌러 주세요.'); return; }
       const k = this.link(l, isbn, title);
+      if (k.direct) clearCopyNotice();
       if (k.post) { this.submitPost(k.post, isbn, title); return; }
       if (!k.href) { window.AgeShelfToast(`${lib.name}은(는) 온라인 검색 주소가 없습니다.`); return; }
-      if (!k.direct) this.copyTitle(title);
+      if (!k.direct) this.copyTitle(title, isbn);
       const w = window.open(k.href, '_blank'); if (w) w.opener = null;
     },
   };
-  window.AgeShelfToast = function (msg) {
+  window.AgeShelfLib.watch(() => {
+    if (copyLibCode !== window.AgeShelfLib.get()?.code) clearCopyNotice();
+  });
+  window.AgeShelfToast = function (msg, manual) {
+    ++copyRequest;
+    copyLibCode = window.AgeShelfLib.get()?.code;
     let el = document.getElementById('copyToast');
     if (!el) { el = document.createElement('div'); el.id = 'copyToast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-    el.textContent = msg; el.hidden = false;
-    clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 3500);
+    clearTimeout(el._t);
+    el.hidden = false;
+    if (manual) {
+      // 새 탭에서 돌아온 뒤에도 수동 복사 정보는 닫을 때까지 남겨 둔다.
+      el.innerHTML = `<span>${esc(msg)}<br>제목 <b>${esc(manual.title)}</b><br>ISBN <b>${esc(manual.isbn)}</b></span><button type="button">닫기</button>`;
+      el.querySelector('button').onclick = clearCopyNotice;
+    } else {
+      el.textContent = msg;
+      el._t = setTimeout(() => { el.hidden = true; }, 3500);
+    }
   };
 
   // 도서관을 고르지 않았거나 선택한 곳의 소장 기록이 없으면 정보나루를 표시한다.
@@ -629,6 +661,7 @@
   }
   // 아래쪽 알림 띠 + 되돌리기
   window.AgeShelfReadToast = function (html, undo) {
+    clearCopyNotice();
     let el = document.getElementById('readToast');
     if (!el) { el = document.createElement('div'); el.id = 'readToast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     el.innerHTML = `<span>${html}</span>${undo ? '<button type="button">되돌리기</button>' : ''}`;

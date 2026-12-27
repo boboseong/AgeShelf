@@ -73,7 +73,7 @@ const topics: string[] = (meta as any).topics ?? [];
     .hreg .badge.mine { background:#e6f1ec; color:#2c5b4c; font-weight:600; }   /* 고른 도서관 */
     .bd-note { font-size:12px; color:var(--muted); margin:8px 0 0; }
     .hold-guide { font-size:13px; margin:6px 0 10px; }
-    #holdManual b { white-space:nowrap; user-select:all; }
+    #holdManual { overflow-wrap:anywhere; }
     /* 나이별 숫자 (접힘) */
     .bd-num summary { cursor:pointer; font-weight:600; font-size:14px; }
     .bd-num table { border-collapse:collapse; font-size:13px; margin-top:10px; width:100%; max-width:360px; font-variant-numeric:tabular-nums; }
@@ -242,7 +242,7 @@ const topics: string[] = (meta as any).topics ?? [];
       <section id="holdings" class="bd-card bd-hold">
         <div class="bd-hhead"><h3>소장 도서관 <span id="holdCount" class="sub"></span></h3><button class="chip" id="holdNear" type="button" title="내 위치에서 가까운 도서관부터" hidden>가까운 순</button></div>
         <p class="hold-guide" id="holdCoverage">${esc(coverage)}</p>
-        <p class="hold-guide" id="holdManual">도서관 홈페이지에서 제목이나 ISBN <b>${esc(b.isbn13)}</b>로 검색해 현재 소장·대출 가능 여부를 확인해 주세요.</p>
+        <p class="hold-guide" id="holdManual">도서관 홈페이지에서 제목 <b>${esc(window.AgeShelfLib.shortTitle(b.title))}</b> 또는 ISBN <b>${esc(b.isbn13)}</b>로 검색해 현재 소장·대출 가능 여부를 확인해 주세요.</p>
         <input type="search" id="holdQuery" aria-label="소장 도서관 이름·시군구·동네 검색" aria-controls="holdList" autocomplete="off" placeholder="소장 도서관 이름·시군구·동네 검색" hidden />
         <div id="holdList"><p class="bd-note" style="margin:0">불러오는 중…</p></div>
         <p class="bd-note" id="holdNote" hidden>↗는 이 책의 검색 결과를 엽니다. 그 밖의 링크는 제목을 복사하고 도서관 페이지를 엽니다.</p>
@@ -377,7 +377,7 @@ const topics: string[] = (meta as any).topics ?? [];
         search.textContent = search.hidden ? '' : link.direct
           ? `${match.name}에서 직접 검색 ↗`
           : `제목 복사 후 ${match.name} 열기 ↗`;
-        document.getElementById('holdManual').hidden = !!link?.href;
+        document.getElementById('holdManual').hidden = !!link?.href && link.direct;
       }
       search.addEventListener('click', () => {
         if (search.hidden || search.dataset.libCode !== L.get()?.code) { sync(); return; }
@@ -429,9 +429,17 @@ const topics: string[] = (meta as any).topics ?? [];
             if (!k.href) return `<span class="${cls}" title="${title}">${esc(l.name)}${dist} (검색 주소 없음)</span>`;
             return `<a class="${cls}" href="${esc(k.href)}" target="_blank" rel="noopener" data-copy="${k.direct ? '' : '1'}" ${k.post ? `data-post="${esc(k.post)}"` : ''} title="${title}${k.direct ? ' · 이 책 검색 결과로 이동' : ' · 제목을 복사하고 도서관 페이지를 엽니다'}">${esc(l.name)}${k.direct ? ' <span style="opacity:.6">↗</span>' : ''}${dist}</a>`;
           }).join('')}</div></details>`).join('');
-        listEl.querySelectorAll('a[data-copy="1"]').forEach((a) => a.addEventListener('click', () => window.AgeShelfLib.copyTitle(b.title)));
-        listEl.querySelectorAll('a[data-post]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.AgeShelfLib.submitPost(a.dataset.post, b.isbn13, b.title); }));
       };
+      listEl.addEventListener('click', (e) => {
+        const a = e.target.closest('a[data-copy]'); if (!a) return;
+        if (a.dataset.copy === '1') {
+          document.getElementById('holdManual').hidden = false;
+          window.AgeShelfLib.copyTitle(b.title, b.isbn13);
+        } else {
+          window.AgeShelfLib.clearCopyNotice();
+          if (a.dataset.post) { e.preventDefault(); window.AgeShelfLib.submitPost(a.dataset.post, b.isbn13, b.title); }
+        }
+      });
       draw(libs, false);
       window.AgeShelfLib.watch(() => {
         const current = window.AgeShelfLib.get();

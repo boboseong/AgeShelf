@@ -249,6 +249,8 @@ const biblioInline = `(function () {\n${biblioSrc.replace(/^export\s+/gm, '')}\n
     /* 아래쪽 알림 띠 (읽은 책·빌릴 책 #readToast, 제목 복사 #copyToast) */
     .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:99; display:flex; align-items:center; gap:10px; width:max-content; max-width:calc(100vw - 24px); min-height:48px; padding:4px 16px; border-radius:8px; background:#22211f; color:#fff; font-size:14px; box-shadow:0 8px 24px rgba(0,0,0,.25); }
     .toast:has(button) { padding-right:8px; }
+    #copyToast { max-height:70vh; overflow:auto; overflow-wrap:anywhere; }
+    #copyToast b, #holdManual b { -webkit-user-select:all; user-select:all; }
     .toast i { font-style:normal; color:#f0b98f; }
     .toast button { flex:none; min-height:44px; padding:0 8px; border:0; background:none; color:#f0b98f; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
     .shelflink { display:inline-flex; align-items:center; gap:5px; height:32px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:#fff; font-size:13px; font-weight:600; white-space:nowrap; }
