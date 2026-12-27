@@ -5,6 +5,7 @@ import LibraryStatus from '../../components/LibraryStatus.astro';
 import LibraryLookup from '../../components/LibraryLookup.astro';
 import meta from '../../data/meta.json';
 import { SITE_BASE } from '../../config';
+import { splitTitle } from '../../lib/biblio.js';
 export async function getStaticPaths() {
   return (meta.ages as number[]).map((age) => ({ params: { age: String(age) } }));
 }
@@ -12,6 +13,18 @@ const age = Number(Astro.params.age);
 const data = (await import(`../../data/ages/${age}.json`)).default;
 const popularCe: number = data.pop_ce;
 const label = (meta as any).labels?.[String(age)] ?? `${age}세`;
+// 검색 설명과 도입문도 첫 화면과 같은 인기순·서지 정리 규칙을 쓴다.
+const popular = data.pop ?? [];
+const [first, second] = popular.slice(0, 2).map((book: { title: string }) => splitTitle(book.title).main);
+const category = age === 1 ? '아기 그림책' : age <= 4 ? '그림책' : age === 5 ? '유아책' : '어린이책';
+const title = `${label} ${category} 추천·인기 도서`;
+const heading = age === 1 ? `${label} 아기에게 읽어 줄 책` : `${label}가 도서관에서 많이 빌린 책`;
+const basis = age === 1 ? '1세(12~23개월) 카드' : label;
+const examples = first && second ? `《${first}》, 《${second}》 등 ` : '';
+const summary = age === 1
+  ? `전국 공공도서관의 ${basis} 대출 기록으로 ${label} 아기 그림책을 골랐습니다.`
+  : `전국 공공도서관의 ${label} 대출 기록으로 본 인기 도서 순위입니다.`;
+const description = `${summary} ${examples}또래가 많이 빌린 책을 주제별로 찾고 우리 도서관 소장 여부를 확인하세요.`;
 const facets = data.facets ?? { kdc2: [], form: [], pub: [], flag: [], topic: [] };
 const kdc2Names: Record<string, string> = (meta as any).kdc2_names ?? {};
 const flagTags: string[] = (meta as any).flag_tags ?? [];
@@ -41,13 +54,15 @@ const tabDesc: Record<string, string> = {
   perlib: `책을 가진 도서관 한 곳당 최근 ${perlib?.years?.length ?? 3}년 대출이 많은 순서입니다. 널리 비치되지 않았어도 있는 곳에서는 자주 빌려 가는 책이 위로 옵니다.`,
 };
 ---
-<Base title={`${label} 인기 도서`}>
-  <h2>{label}</h2>
+<Base title={title} description={description}>
+  <h1>{heading}</h1>
   <p class="sub">
-    {label} 아이들이 전국 공공도서관에서 많이 빌린 책입니다. ‘딱 맞음’은 또래 대출 기록을 기준으로 합니다. 인기순(전체 기간), 인기·적합도순, 연령 적합도순에서는 카드의 적합도를 눌러 수치와 뜻을 볼 수 있습니다.
-    <a class="calc" href={`${base}/about#calc`}>순위 계산 방식 →</a>
+    전국 공공도서관의 {basis} 대출 기록을 기준으로 합니다.
+    {first && second && <span id="popularIntro">전체 기간 인기순 1위는 《{first}》, 2위는 《{second}》입니다.</span>}
+    <span id="fitTip">카드의 적합도를 누르면 ‘딱 맞음’ 같은 표시의 뜻과 수치를 볼 수 있습니다.</span>
+    <a class="calc" href={`${base}/about/#calc`}>순위 계산 방식 →</a>
   </p>
-  {age === 1 && <div class="notice">0세 카드 대출은 생년이 없는 학급·기관 단체대출이 대부분이라 순위에서 제외했습니다. 이 페이지는 1세(12~23개월) 카드 대출을 기준으로 하며, 상위권은 대부분 0세부터 보는 아기 그림책입니다.</div>}
+  {age === 1 && <div class="notice">0세 카드 대출은 생년이 없는 학급·기관 단체대출이 대부분이라 순위에서 제외했습니다. 상위권은 대부분 0세부터 보는 아기 그림책입니다.</div>}
 
   {holdRegions.length > 0 && <div id="libBar" class="libbar">
     <span id="libOn" hidden><span>우리 도서관: <b id="libName"></b></span><button type="button" class="linkbtn" id="libChange" aria-expanded="false" title="다른 도서관 고르기">바꾸기</button><button type="button" class="xbtn" id="libClear" aria-label="도서관 해제" title="도서관 해제"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button></span>
@@ -130,7 +145,7 @@ const tabDesc: Record<string, string> = {
   <!-- 읽은 책(PLAN 12): 이 목록에서 숨긴 읽은 책 권수와 '읽은 책 보기' -->
   <p class="readbar" id="readBar" hidden></p>
   <!-- 첫 화면: 인기순(전체 기간, 딱 맞음, 작가·시리즈당 1권) 상위 60권. 색인이 로드되면 같은 순서의 아래 목록으로 바뀐다 -->
-  <section id="teaser" class="grid" data-hide-read>{(data.pop ?? []).map((b: any, i: number) => <BookCard b={b} rank={i + 1} age={age} sortBy="popular" />)}</section>
+  <section id="teaser" class="grid" data-hide-read>{popular.map((b: any, i: number) => <BookCard b={b} rank={i + 1} age={age} sortBy="popular" />)}</section>
   <section id="list" class="grid"></section>
   <div id="more" class="morerow">
     <button class="chip" id="moreBtn" type="button" hidden>더 보기</button>
@@ -471,7 +486,7 @@ const tabDesc: Record<string, string> = {
     }
     // 목록 위 한 줄: 기본 상태는 비우고, 조건을 걸면 결과 권수만. 연도별·도서관당 대출은 목록의 정의(기간·하한)를 짧게
     function infoLine(year) {
-      const n = `${current.length.toLocaleString()}권`, how = `<a class="calc" href="${base}/about#lists">읽는 법</a>`;
+      const n = `${current.length.toLocaleString()}권`, how = `<a class="calc" href="${base}/about/#lists">읽는 법</a>`;
       if (!current.length) {
         const conds = conditions().length;
         return (state.libOnly ? '조건에 맞는 소장 책이 0권입니다. ' : '조건에 맞는 책이 없습니다. ')
@@ -510,9 +525,14 @@ const tabDesc: Record<string, string> = {
         if (history.state.restoreFilter === filter) saved = history.state;
         else { clearPosition(); saved = undefined; }
       }
-      // 색인을 기다리는 동안 같은 조건일 때만 미리 만든 인기순 카드를 보여 준다.
-      const showTeaser = !index && state.tab === 'popular' && !state.y && !state.libOnly && !readOn()
+      // 다른 정렬·필터·읽은 책 숨김을 쓰면 첫 두 권이 바뀔 수 있다.
+      const defaultPopular = state.tab === 'popular' && !state.y && !state.libOnly && !readOn()
         && activeCe() === popularCe && conditions().every(([k]) => k === 'ce');
+      const intro = $('#popularIntro');
+      if (intro) intro.hidden = !defaultPopular;
+      const tip = $('#fitTip');
+      if (tip) tip.hidden = !!year || state.tab === 'perlib';
+      const showTeaser = !index && defaultPopular;
       $('#teaser').hidden = !showTeaser;
       paintOneBar(showTeaser);
       info.textContent = (showTeaser && !retry) || state.libOnly ? '' : message;

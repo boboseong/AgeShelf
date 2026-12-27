@@ -29,7 +29,7 @@ const topics: string[] = (meta as any).topics ?? [];
     .bd-cover .cover { width:120px; height:165px; }
     .bd-cover .act { font-size:12px; padding:4px 0; }
     .bd-info { grid-area:info; min-width:0; }
-    .bd-info h2 { font-size:22px; line-height:1.3; margin:0; overflow-wrap:anywhere; }
+    .bd-info h1 { font-size:22px; line-height:1.3; margin:0; overflow-wrap:anywhere; }
     .bd-info .st { font-size:14px; color:var(--muted); margin-top:2px; overflow-wrap:anywhere; }
     .bd-info .by { font-size:13px; color:var(--muted); margin-top:6px; overflow-wrap:anywhere; }
     .bd-info .by a { text-decoration:underline; text-decoration-color:var(--line); text-underline-offset:3px; }
@@ -118,7 +118,7 @@ const topics: string[] = (meta as any).topics ?? [];
       .bd-head { grid-template-columns:84px minmax(0,1fr); grid-template-areas:"cover info" "sum sum"; column-gap:12px; }
       .bd-head:has(.bd-intro) { grid-template-areas:"cover info" "cover sum" "intro intro"; }
       .bd-cover .cover { width:84px; height:116px; }
-      .bd-info h2 { font-size:19px; }
+      .bd-info h1 { font-size:19px; }
       .bd-sum p { font-size:15px; }
       .bd-bars { height:110px; gap:3px; }
       .bd-axis { gap:3px; letter-spacing:-0.03em; }
@@ -148,9 +148,9 @@ const topics: string[] = (meta as any).topics ?? [];
     function tagAgeOf(b) { return Math.min(Math.max(Math.round(Number(b.median ?? b.peak)), showAges[0]), showAges[showAges.length - 1]); }
     function tagChips(b) {
       const tagAge = tagAgeOf(b), out = [];
-      if (b.form && b.form !== '기타') out.push(`<a class="badge tag" href="${base}/age/${tagAge}?form=${encodeURIComponent(b.form)}">${esc(b.form)}</a>`);
-      (b.topics || []).filter((t) => topics.includes(t)).slice(0, 2).forEach((t) => out.push(`<a class="badge tag topic" href="${base}/age/${tagAge}?topic=${topics.indexOf(t)}">${esc(t)}</a>`));
-      (b.flags || []).filter((t) => flagTags.includes(t)).slice(0, 2).forEach((t) => out.push(`<a class="badge tag flag" href="${base}/age/${tagAge}?flag=${flagTags.indexOf(t)}">${esc(t)}</a>`));
+      if (b.form && b.form !== '기타') out.push(`<a class="badge tag" href="${base}/age/${tagAge}/?form=${encodeURIComponent(b.form)}">${esc(b.form)}</a>`);
+      (b.topics || []).filter((t) => topics.includes(t)).slice(0, 2).forEach((t) => out.push(`<a class="badge tag topic" href="${base}/age/${tagAge}/?topic=${topics.indexOf(t)}">${esc(t)}</a>`));
+      (b.flags || []).filter((t) => flagTags.includes(t)).slice(0, 2).forEach((t) => out.push(`<a class="badge tag flag" href="${base}/age/${tagAge}/?flag=${flagTags.indexOf(t)}">${esc(t)}</a>`));
       return out.slice(0, 5).join('');
     }
 
@@ -185,7 +185,7 @@ const topics: string[] = (meta as any).topics ?? [];
 
     function render(b) {
       const { main, sub } = splitTitle(b.title);
-      document.title = `${main} · ${window.__siteName}`;
+      document.title = `${main} | ${window.__siteName}`;
       const cents = b.cents || [], fits = b.fits || [], obs = b.obs || [], prof = b.prof || [], loans = b.loans || [];
       // 그 나이 인기·적합도순 후보인가: export 의 elig 비트(실제 순위가 있는 나이). 예전 조각이면 문턱으로 다시 판정
       const elig = (i) => b.elig != null ? ((b.elig >> i) & 1) === 1 : (obs[i] && (cents[i] ?? 0) >= centMin && loans[i] >= minLoans);
@@ -207,7 +207,7 @@ const topics: string[] = (meta as any).topics ?? [];
       const summary = [b.band ? `<span><b>${esc(bandLabel(b.band))}</b> 아이들이 많이 빌립니다.</span>` : '', has ? `<span><b class="fit">${esc(best)}</b> 무렵에 가장 잘 맞습니다.</span>` : ''].filter(Boolean).join(' ');
       // 저자 · 출판사(출판사 필터 링크) · 연도
       const pubName = b.pubn || (b.publisher && !/정보 없음/.test(b.publisher) ? b.publisher : '');
-      const by = [esc(credits(b.authors)), [pubName ? (b.pubn ? `<a href="${base}/age/${tagAgeOf(b)}?pub=${encodeURIComponent(b.pubn)}" title="이 출판사 책 보기">${esc(pubName)}</a>` : esc(pubName)) : '', pubYear(b.year)].filter(Boolean).join('\u00a0·\u00a0')]
+      const by = [esc(credits(b.authors)), [pubName ? (b.pubn ? `<a href="${base}/age/${tagAgeOf(b)}/?pub=${encodeURIComponent(b.pubn)}" title="이 출판사 책 보기">${esc(pubName)}</a>` : esc(pubName)) : '', pubYear(b.year)].filter(Boolean).join('\u00a0·\u00a0')]
         .filter(Boolean).join('\u00a0· ');
       const rows = BI.map((i) => `<tr class="${inBest(i) ? 'on' : ''}"><td>${ageLabel(profAges[i])}</td>`
         + (obs[i] ? `<td>${loans[i].toLocaleString()}</td><td>${fitPercent(cents[i])}%</td>` : '<td class="na">–</td><td class="na">–</td>')
@@ -217,7 +217,7 @@ const topics: string[] = (meta as any).topics ?? [];
       <section class="bd-card bd-head">
         <div class="bd-cover">${cover}<small class="jacket-note">대체 표지</small>${window.AgeShelfActs(b.isbn13, b.title, undefined, false, b.detail)}</div>
         <div class="bd-info">
-          <h2>${esc(main)}</h2>${sub ? `<div class="st">${esc(sub)}</div>` : ''}
+          <h1>${esc(main)}</h1>${sub ? `<div class="st">${esc(sub)}</div>` : ''}
           <div class="by">${by}</div>
         </div>
         <div class="bd-sum">

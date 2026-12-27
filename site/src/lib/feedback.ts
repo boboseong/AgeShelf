@@ -26,7 +26,7 @@ async function send(text: string): Promise<'ok' | 'full'> {
     body: JSON.stringify({   // 문자열로 보내 text/plain 이 되게 한다. application/json 이면 브라우저가 먼저 묻는데(CORS) Apps Script 는 그 물음에 답하지 못한다
       text,
       page: (location.pathname.replace(SITE_BASE, '') + location.search).slice(0, 200),
-      title: document.title.replace(` · ${SITE_NAME}`, '').slice(0, 120),
+      title: document.title.replace(` | ${SITE_NAME}`, '').slice(0, 120),
       dev: device(),
     }),
     signal: AbortSignal.timeout?.(30000),

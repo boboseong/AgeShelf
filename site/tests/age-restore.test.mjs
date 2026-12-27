@@ -65,6 +65,21 @@ async function setup(file, search = '', initial = saved, filteredLibrary = null)
   return { ctx, history, window, node, attempts, scrolls, click };
 }
 
+test('기본 인기순 소개와 적합도 안내는 현재 목록에 맞게 바뀐다', async () => {
+  const { ctx, window, node, click } = await setup(null, '', null);
+  assert.equal(node('#popularIntro').hidden, false);
+  await click('fit');
+  assert.equal(node('#popularIntro').hidden, true);
+  assert.equal(node('#fitTip').hidden, false);
+  for (const query of ['?y=2025', '?tab=perlib', '?ce=0', '?topic=1', '']) {
+    ctx.location.search = query;
+    window.dispatchEvent(new Event('popstate'));
+    await tick();
+    assert.equal(node('#popularIntro').hidden, !!query, query);
+    assert.equal(node('#fitTip').hidden, query === '?y=2025' || query === '?tab=perlib', query);
+  }
+});
+
 for (const [file, query] of [['index', ''], ['year', '?y=2025'], ['perlib', '?tab=perlib']]) {
   test(file + ' 실패 화면에서 떠나도 저장한 자리가 남고 재시도 성공 시 한 번만 복원한다', async () => {
     const { history, window, node, attempts, scrolls, click } = await setup(file, query);

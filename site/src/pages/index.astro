@@ -11,7 +11,7 @@ const labels: Record<string, string> = m.labels ?? {};
 const ageData = await Promise.all(ages.map(async (a) => (await import(`../data/ages/${a}.json`)).default));
 const SHELF_N = 5;
 // 나이마다 인기·적합도순(고정 순서) 상위 5권. 표지 유무와 무관하게 순위를 따른다.
-// 그래서 줄 머리의 "전체 보기 →"도 그 나이 페이지의 인기·적합도순(?tab=fit)으로 연다
+// 줄 머리는 표지와 같은 인기·적합도순으로 열고 기본 인기순으로 가는 링크를 따로 둔다.
 const shelves = ageData.map((d: any) => {
   const seen = new Set<string>(), books: any[] = [];
   for (const b of d.fit ?? []) {
@@ -21,12 +21,12 @@ const shelves = ageData.map((d: any) => {
     books.push({ isbn: b.isbn13, title: sub ? `${main}: ${sub}` : main, short: main, authors: b.authors, cover: b.cover });
     if (books.length >= SHELF_N) break;
   }
-  return { age: d.age as number, n: (d.n_eligible ?? 0) as number, books };
+  return { age: d.age as number, label: labels[String(d.age)] ?? `${d.age}세`, n: (d.n_eligible ?? 0) as number, books };
 });
 ---
-<Base title="한 살 단위 어린이책 찾기">
+<Base title="한 살 단위 어린이책 찾기" description="전국 공공도서관 대출 기록으로 0~1세부터 7세까지 나이별 인기 그림책과 어린이책을 찾아보세요. 연령 적합도와 가까운 도서관의 소장 여부도 확인할 수 있습니다.">
   <section class="hero">
-    <h2>우리 아이 나이에 맞는 책을<br />도서관 대출 기록으로 찾습니다</h2>
+    <h1>우리 아이 나이에 맞는 책을<br />도서관 대출 기록으로 찾습니다</h1>
     <p>
       전국 공공도서관에서 몇 살 아이가 어떤 책을 빌렸는지를 한 살 단위로 나눠 보여 줍니다.
       2016년부터 쌓인 대출 기록에서 어린이책 {meta.n_books_total.toLocaleString()}권을 분석했습니다.
@@ -36,11 +36,14 @@ const shelves = ageData.map((d: any) => {
   <section class="shelves" aria-label="나이별 인기·적합도순 상위 책">
     {shelves.map((s, k) => (
       <div class="shelf">
-        <a class="shead" href={`${base}/age/${s.age}/?tab=fit`}>
-          <b>{labels[String(s.age)] ?? `${s.age}세`}</b>
-          <span class="n">{s.n.toLocaleString()}권</span>
-          <span class="go">전체 보기 →</span>
-        </a>
+        <div class="shead">
+          <a class="fit" href={`${base}/age/${s.age}/?tab=fit`}>
+            <b>{s.label}</b>
+            <span class="n">{s.n.toLocaleString()}권</span>
+            <span class="go">인기·적합도순 →</span>
+          </a>
+          <a class="go" href={`${base}/age/${s.age}/`} aria-label={`${s.label} 인기순`}>인기순 →</a>
+        </div>
         <div class="srow">
           {s.books.map((b) => (
             <a class="sb" href={`${base}/b/?isbn=${b.isbn}`} title={b.title}>
@@ -57,9 +60,9 @@ const shelves = ageData.map((d: any) => {
     <h3>한 살 단위로 나누는 이유</h3>
     <p class="body">
       도서관 통계는 보통 0~5세를 한 묶음으로 셉니다. 하지만 1세와 2세가 가장 많이 빌린 책 100권만 비교해도 절반 넘게 다르기 때문에, 이 사이트는 나이를 한 살씩 나눠 봅니다.
-      <a class="more" href={`${base}/about#calc`}>순위 계산 방식 →</a>
+      <a class="more" href={`${base}/about/#calc`}>순위 계산 방식 →</a>
     </p>
-    <p class="body small">나이는 대출 당시 도서관 회원의 나이라 가족 카드 혼용 같은 한계가 있습니다. <a class="more" href={`${base}/about#limits`}>데이터와 한계 →</a></p>
+    <p class="body small">나이는 대출 당시 도서관 회원의 나이라 가족 카드 혼용 같은 한계가 있습니다. <a class="more" href={`${base}/about/#limits`}>데이터와 한계 →</a></p>
   </section>
 </Base>
 
@@ -67,29 +70,32 @@ const shelves = ageData.map((d: any) => {
   section { margin:0 0 28px; }
   section:last-child { margin-bottom:0; }
   h3 { font-size:17px; margin:0 0 10px; letter-spacing:-0.01em; }
-  .hero h2 { font-size:26px; line-height:1.35; margin:0 0 12px; }
+  .hero h1 { font-size:26px; line-height:1.35; margin:0 0 12px; }
   .hero p, .body { font-size:15px; color:#3d3a34; margin:0; max-width:760px; }
   .body.small { margin-top:10px; font-size:13px; color:var(--muted); }
   .body a.more { color:var(--accent2); white-space:nowrap; }
   /* 나이별 책꽂이: 왼쪽 나이·권수, 오른쪽 표지 5권 */
   .shelf { display:grid; grid-template-columns:168px minmax(0,1fr); gap:16px; align-items:start; padding:16px 0; border-top:1px solid var(--line); }
   .shelf:last-child { border-bottom:1px solid var(--line); }
-  .shead { display:flex; flex-direction:column; gap:2px; padding-top:4px; }
+  .shead, .shead .fit { display:flex; flex-direction:column; align-items:flex-start; gap:2px; }
+  .shead { padding-top:4px; }
   .shead b { font-size:22px; color:var(--accent-ink); letter-spacing:-0.01em; }
   .shead .n { font-size:13px; color:var(--muted); }
   .shead .go { font-size:13px; color:var(--accent2); font-weight:600; margin-top:6px; }
-  .shead:hover .go { text-decoration:underline; }
+  .shead a:hover .go, .shead a.go:hover { text-decoration:underline; }
   .srow { display:grid; grid-template-columns:repeat(5, minmax(0,120px)); justify-content:space-between; gap:16px; }   /* 첫 표지와 마지막 표지가 줄 양끝에 맞는다 */
   .sb { display:flex; flex-direction:column; gap:6px; min-width:0; }
   .sb :global(img.cover) { width:100%; height:auto; aspect-ratio:8/11; object-fit:cover; border-radius:4px; background:#eee8dc; box-shadow:0 1px 3px rgba(34,33,31,.18); display:block; }
   .sb span { font-size:13px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
   .sb:hover span { color:var(--accent-ink); }
   @media (max-width:560px) {
-    .hero h2 { font-size:22px; }
+    .hero h1 { font-size:22px; }
     .shelf { grid-template-columns:1fr; gap:10px; padding:14px 0; }
-    .shead { flex-direction:row; align-items:baseline; gap:8px; padding-top:0; }
+    .shead, .shead .fit { flex-direction:row; align-items:baseline; gap:6px; }
+    .shead { flex-wrap:wrap; gap:4px 14px; padding-top:0; }
+    .shead .fit { flex:1; white-space:nowrap; }
     .shead b { font-size:19px; }
-    .shead .go { margin:0 0 0 auto; }
+    .shead .go { margin:0 0 0 auto; padding-block:4px; }
     /* 표지 줄은 가로로 넘겨 본다 (약 3.5권이 보여 넘길 수 있다는 것이 드러나게) */
     .srow { display:flex; gap:12px; overflow-x:auto; -webkit-overflow-scrolling:touch; scroll-snap-type:x proximity; scroll-padding-inline:16px; margin:0 -16px; padding:0 16px 4px; scrollbar-width:none; }
     .srow::-webkit-scrollbar { display:none; }

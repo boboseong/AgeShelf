@@ -18,6 +18,16 @@ pwsh ./run_pipeline.ps1          # 수집(캐시) → 지표 → 태그 → 소�
 ```
 배포는 `main` 브랜치 푸시 시 GitHub Actions 가 `site/` 를 빌드해 GitHub Pages 로 올립니다.
 
+## 연령별 검색 노출
+
+홈·소개·연령별 7개 목록의 대표 주소를 [사이트맵](https://boboseong.github.io/AgeShelf/sitemap.xml)에 싣습니다. 첫 목록은 `/age/1/`이며 표기는 0~1세, 데이터는 1세 카드 기준입니다. 각 목록의 도입문과 검색 설명은 같은 인기순 자료에서 생성됩니다. 다른 정렬이나 필터를 적용하면 기본 순위 안내를 숨깁니다.
+
+배포 과정에서 `site/`의 `npm run build` 직후 `node --test tests/seo.test.mjs`가 사이트맵과 실제 HTML을 검사합니다. 검색 도구 등록은 아래 순서로 진행합니다.
+
+1. [Google Search Console](https://search.google.com/search-console/)에서 URL 접두어 `https://boboseong.github.io/AgeShelf/`를 추가합니다. [HTML 태그 인증](https://support.google.com/webmasters/answer/9008080?hl=ko)이 필요하면 태그의 공개 `content` 값만 저장소의 Actions 변수 `GOOGLE_SITE_VERIFICATION`에 넣고 배포합니다. 홈 원본에 태그가 보이면 소유권을 확인합니다. 인증 유지를 위해 변수는 남겨 둡니다.
+2. [네이버 서치어드바이저](https://searchadvisor.naver.com/guide/seo-basic-intro)는 호스트 단위로 등록합니다. GitHub Pages 사용자 사이트 `boboseong.github.io`의 루트에 네이버가 준 원본 HTML 파일을 배포하거나 루트 홈페이지에 확인 태그를 넣습니다. 사용자 사이트가 없다면 같은 이름의 별도 저장소에서 Pages를 활성화하고 루트 홈에서 [아이의 서재](https://boboseong.github.io/AgeShelf/)로 링크합니다. 이 프로젝트의 `site/public/`에 넣으면 `/AgeShelf/` 아래에 배포되어 호스트 인증에 쓸 수 없습니다.
+3. 배포 후 양쪽 도구에 사이트맵을 제출하고 연령별 기본 주소 7개에 대해 수집·색인을 요청합니다. 구글 URL 검사에서 선택한 표준 URL과 네이버 수집 결과를 확인합니다. 변경 전 4주와 변경 후 4주의 페이지별·검색어별 노출수, 클릭수와 색인 상태를 비교합니다. 이전 기록이 없으면 첫 4주를 기준으로 삼습니다.
+
 ## 책 소개 갱신
 
 연령별 4개 탭에서 도서관을 설정하지 않은 사용자가 보는 순서대로 책을 고릅니다.
