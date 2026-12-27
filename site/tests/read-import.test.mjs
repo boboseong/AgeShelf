@@ -10,13 +10,13 @@ const at = 1700000000000;
 const old = { r: 3, at, memo: '첫 메모', t: '첫 책', by: '작가', age: 4 };
 const backup = books => JSON.stringify({ app: 'AgeShelf', kind: 'read', v: 1, books });
 
-function setup(books = {}) {
+function setup(books = {}, clock = Date) {
   const records = new Map([['ageshelf.read', JSON.stringify({ v: 1, books })]]);
   const localStorage = { getItem: k => records.get(k), setItem: (k, v) => records.set(k, v) };
   const window = new EventTarget(), document = new EventTarget(), events = [];
   document.querySelectorAll = () => [];
   document.addEventListener('ageshelf:read', e => events.push(Array.from(e.detail?.changed || [])));
-  runInNewContext(source, { window, document, localStorage, CustomEvent });
+  runInNewContext(source, { window, document, localStorage, CustomEvent, Date: clock });
   return { read: window.AgeShelfRead, events, localStorage, records, window };
 }
 
@@ -155,12 +155,13 @@ test('storage 알림 전에 다른 탭이 바꾼 기록이나 계정은 덮어�
   assert.equal(read.count(), 0);
 });
 
-test('잘못된 날짜·메모와 비정상 미래 수정은 건너뛰고 현재 메모를 유지한다', () => {
+test('표시할 수 없는 날짜와 형식이 잘못된 날짜·메모는 건너뛰고 현재 메모를 유지한다', () => {
   const { read } = setup({ [A]: { ...old, updatedAt: at + 1 } });
   for (const change of [
     { at: 0 }, { at: '잘못된 값' }, { at: null }, { at: undefined },
     { memo: null }, { memo: false }, { memo: {} }, { memo: '가'.repeat(201) },
-    { updatedAt: at - 1 }, { updatedAt: Date.now() + 86400000 }, { updatedAt: Number.MAX_SAFE_INTEGER },
+    { at: Number.MAX_SAFE_INTEGER }, { updatedAt: Number.MAX_SAFE_INTEGER }, { updatedAt: '123' },
+    { updatedAt: 0 }, { updatedAt: null }, { updatedAt: -1 }, { updatedAt: at + 0.5 },
   ]) {
     const plan = read.previewImport(backup({ [A]: { at, r: 4, updatedAt: at + 2, ...change } }));
     assert.equal(plan.skipped, 1);
@@ -171,4 +172,97 @@ test('잘못된 날짜·메모와 비정상 미래 수정은 건너뛰고 현재
   read.mirror({ [A]: { ...old, updatedAt: Number.MAX_SAFE_INTEGER } });
   read.set(A, 4);
   assert.ok(read.get(A).updatedAt <= Date.now());
+});
+
+test('기기 시계가 뒤로 조정돼도 자체 v1 백업의 별점·메모를 잃지 않고 직접 확인한 독서일로 복구한다', () => {
+  const day = 86400000;
+  let now = at + day;
+  class Clock extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  }
+  const src = setup({}, Clock).read;
+  src.set(A, 4);
+  src.memo(A, '보존할 메모');
+  const ahead = src.exportText();
+  now = at;
+  src.set(A, 5);
+  assert.equal(src.get(A).updatedAt, undefined);
+  for (const [text, rating] of [[ahead, 4], [src.exportText(), 5]]) {
+    const { read, events } = setup({}, Clock);
+    const plan = read.previewImport(text);
+    assert.equal(plan.added.length, 0);
+    assert.equal(plan.skipped, 0);
+    assert.equal(plan.review.length, 1);
+    assert.equal(plan.review[0].restoreAt, null);
+    assert.equal(read.applyImport(plan, new Set()), 0);
+    assert.equal(read.applyImport(plan, new Set([A])), -5);
+    assert.equal(read.applyImport(plan, new Set([A]), new Map([[A, now + day]])), -5);
+    assert.deepEqual(events, []);
+    assert.equal(read.applyImport(plan, new Set([A]), new Map([[A, now - day]])), 1);
+    const record = JSON.parse(read.exportText()).books[A];
+    assert.equal(record.r, rating);
+    assert.equal(record.memo, '보존할 메모');
+    assert.equal(record.at, now - day);
+    assert.equal('updatedAt' in record, false);
+    assert.equal(read.previewImport(read.exportText()).same, 1);
+  }
+});
+
+test('독서일보다 빠른 수정·미래 수정은 자동 선택하지 않고 체크한 책의 유효한 날짜만 남긴다', () => {
+  const future = Date.now() + 86400000;
+  for (const bad of [{ updatedAt: at - 1 }, { updatedAt: future }, { at: future, updatedAt: at }]) {
+    const { read, events } = setup({ [A]: { ...old, updatedAt: at + 1 } });
+    const file = { ...old, r: 5, memo: '검토할 메모', ...bad };
+    const plan = read.previewImport(backup({ [A]: file, [B]: file }));
+    assert.equal(plan.skipped, 0);
+    assert.equal(plan.review.length, 2);
+    assert.ok(plan.review.every(item => item.newer === false));
+    assert.equal(read.applyImport(plan, new Set()), 0);
+    assert.equal(read.get(A).memo, old.memo);
+    assert.equal(read.get(B), null);
+    assert.equal(read.applyImport(plan, new Set([A])), 1);
+    assert.deepEqual(events, [[A]]);
+    assert.equal(read.get(A).memo, file.memo);
+    assert.equal(read.get(A).at, old.at);
+    assert.equal(read.get(A).updatedAt, undefined);
+    assert.equal(read.get(B), null);
+  }
+});
+
+test('시각 확인 중인 책은 일반 추가와 분리하고 ISBN·별점·메모 오류는 복구하지 않는다', () => {
+  const { read } = setup();
+  const future = Date.now() + 86400000;
+  const uncertain = { ...old, updatedAt: future };
+  const plan = read.previewImport(backup({
+    [A]: uncertain, [B]: old, [C]: { ...uncertain, r: 6 },
+    '1234': uncertain, '9781234567Z12': uncertain, '9781234567890': { ...uncertain, memo: {} },
+  }));
+  assert.equal(plan.review.length, 1);
+  assert.equal(plan.skipped, 4);
+  assert.equal(read.applyImport(plan, new Set()), 1);
+  assert.equal(read.get(A), null);
+  assert.equal(read.get(B).memo, old.memo);
+  assert.equal(read.applyImport(read.previewImport(backup({ [A]: uncertain })), new Set([A])), 1);
+  assert.equal(read.get(A).at, at);
+  assert.equal(read.get(A).updatedAt, undefined);
+});
+
+test('목록의 X로 끝나는 13자리 키도 v1 백업으로 복구한다', () => {
+  const isbn = '978891604197X';
+  const { read } = setup();
+  const plan = read.previewImport(backup({ [isbn]: { ...old, t: '재우와 요술 고양이' } }));
+  assert.equal(plan.skipped, 0);
+  assert.equal(read.applyImport(plan, new Set()), 1);
+  assert.equal(read.get(isbn).t, '재우와 요술 고양이');
+});
+
+test('미리보기 뒤 시계가 뒤로 가면 미래가 된 책을 자동 추가하지 않는다', () => {
+  let now = at;
+  const { read, events } = setup({}, class extends Date { static now() { return now; } });
+  const plan = read.previewImport(backup({ [A]: old }));
+  now -= 86400000;
+  assert.equal(read.applyImport(plan, new Set()), -1);
+  assert.equal(read.count(), 0);
+  assert.deepEqual(events, []);
 });

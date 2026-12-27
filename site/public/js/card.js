@@ -377,9 +377,18 @@
   }
   window.addEventListener('storage', (e) => { if (e.key === READ_KEY || e.key === null) { readCache = null; document.dispatchEvent(new CustomEvent('ageshelf:read')); } });
   const okStar = (r) => Number.isInteger(r) && r >= 1 && r <= 5;
-  // 같은 밀리초의 연속 수정은 1ms씩 구분한다. 그 정도의 오차를 넘는 미래 시각은 믿지 않는다.
-  const validTime = (n) => Number.isSafeInteger(n) && n > 0 && n <= Date.now() + 1000;
-  const editTime = (cur) => Math.max(Date.now(), validTime(cur?.updatedAt) ? cur.updatedAt + 1 : 0);
+  // 날짜로 표시할 수 없는 값과, 형식은 맞지만 기기 시계가 달라 확인이 필요한 값을 구분한다.
+  const timestamp = n => Number.isSafeInteger(n) && n > 0 && n <= 8640000000000000;
+  const validTime = n => timestamp(n) && n <= Date.now();
+  const checkTime = x => !validTime(x.at) || ('updatedAt' in x && (!validTime(x.updatedAt) || x.updatedAt < x.at));
+  // 같은 밀리초의 연속 수정은 1ms씩 구분한다. 시계를 뒤로 맞춰 독서일이 미래라면 수정 순서를 추측하지 않는다.
+  const editTime = cur => Math.max(Date.now(), timestamp(cur?.updatedAt) && cur.updatedAt < Date.now() + 1000 ? cur.updatedAt + 1 : 0);
+  function edited(cur, changes) {
+    const next = { ...cur, ...changes };
+    if (validTime(cur.at)) next.updatedAt = editTime(cur);
+    else delete next.updatedAt;
+    return next;
+  }
   // null은 이 기기 전용, false는 계정 확인 대기. 모듈이 아직 안 떠도 계정 표식을 무시하지 않는다.
   function importTarget() {
     const auth = window.AgeShelfAuth;
@@ -396,27 +405,33 @@
     try { j = JSON.parse(text); } catch { return null; }
     if (!j?.books || typeof j.books !== 'object' || Array.isArray(j.books) ||
         (j.app != null && j.app !== 'AgeShelf') || (j.kind != null && j.kind !== 'read') || (j.v != null && j.v !== 1)) return null;
-    const books = storedReadBooks(), added = [], conflicts = [];
+    const books = storedReadBooks(), added = [], conflicts = [], review = [];
     const before = JSON.stringify(books);
     if (saveBackup && before !== JSON.stringify(readBooks())) return false;
     let same = 0, skipped = 0;
     for (const [isbn, x] of Object.entries(j.books)) {
-      if (!/^[0-9Xx]{10,13}$/.test(isbn) || !x || !okStar(x.r) || !validTime(x.at) ||
+      if (!/^[0-9Xx]{10,13}$/.test(isbn) || !x || !okStar(x.r) || !timestamp(x.at) ||
           ('memo' in x && (typeof x.memo !== 'string' || x.memo.length > 200)) ||
-          ('updatedAt' in x && (!validTime(x.updatedAt) || x.updatedAt < x.at))) { skipped++; continue; }
+          ('updatedAt' in x && !timestamp(x.updatedAt))) { skipped++; continue; }
       const current = books[isbn];
       const file = { r: x.r, at: x.at, t: String(x.t || '').slice(0, 300), by: String(x.by || '').slice(0, 200), cv: /^https?:\/\//.test(x.cv || '') ? String(x.cv).slice(0, 500) : '' };
       if (x.updatedAt) file.updatedAt = x.updatedAt;
       if (Number.isFinite(Number(x.age)) && Number(x.age) > 0) file.age = Number(x.age);
       if (x.memo) file.memo = x.memo;
+      if (checkTime(file)) {
+        // 미래 독서일을 가져온 날로 대체하면 첫 로그인에서 계정 기록보다 최신으로 간주될 수 있다.
+        const restoreAt = validTime(file.at) ? file.at : validTime(current?.at) ? current.at : null;
+        review.push({ isbn, current, file, newer: false, restoreAt });
+        continue;
+      }
       if (!current) { added.push({ isbn, file }); continue; }
       if (current.at === file.at && current.r === file.r && (current.memo || '') === (file.memo || '')) { same++; continue; }
-      const newer = !!file.updatedAt && validTime(current.updatedAt) && current.updatedAt >= current.at && file.updatedAt > current.updatedAt;
+      const newer = !!file.updatedAt && !!current.updatedAt && !checkTime(current) && file.updatedAt > current.updatedAt;
       conflicts.push({ isbn, current, file, newer });
     }
-    return { added, conflicts, same, skipped, before, saveBackup, uid: localStorage.getItem('ageshelf.uid') };
+    return { added, conflicts, review, same, skipped, before, saveBackup, uid: localStorage.getItem('ageshelf.uid') };
   }
-  function applyImport(plan, selected) {
+  function applyImport(plan, selected, dates = new Map()) {
     // 미리보기 중 다른 탭·계정에서 바뀐 기록까지 덮어쓰지 않는다.
     const current = () => importTarget() === plan.saveBackup && localStorage.getItem('ageshelf.uid') === plan.uid &&
       JSON.stringify(storedReadBooks()) === plan.before && JSON.stringify(readBooks()) === plan.before;
@@ -424,11 +439,26 @@
       if (!plan || !current()) return -1;
     } catch { return -2; }
     const next = { ...readBooks() }, changed = [];
-    for (const { isbn, file } of plan.added) { next[isbn] = file; changed.push(isbn); }
+    for (const { isbn, file } of plan.added) {
+      if (checkTime(file)) return -1; // 미리보기 뒤 시계가 바뀌면 자동 추가도 다시 확인한다.
+      next[isbn] = file;
+      changed.push(isbn);
+    }
     for (const { isbn, current, file, newer } of plan.conflicts) {
       if (!selected.has(isbn)) continue;
+      if (checkTime(file)) return -1;
       // 별점·메모·독서일만 반영한다. 메모 삭제도 계정의 병합 저장에 전달되도록 빈 문자열을 쓴다.
       next[isbn] = { ...current, r: file.r, at: file.at, memo: file.memo || '', updatedAt: newer ? file.updatedAt : editTime(current) };
+      changed.push(isbn);
+    }
+    for (const { isbn, current, file, restoreAt } of plan.review) {
+      if (!selected.has(isbn)) continue;
+      const at = restoreAt ?? dates.get(isbn);
+      if (!validTime(at)) return -5;
+      // 새 책도 나중에 계정과 합칠 수 있어 빈 메모를 명시한다.
+      const restored = { ...(current || file), r: file.r, memo: file.memo || '', at };
+      delete restored.updatedAt;
+      next[isbn] = restored;
       changed.push(isbn);
     }
     if (!changed.length) return 0;
@@ -469,14 +499,14 @@
       if (!isbn || !okStar(r)) return false;
       const cur = readBooks()[isbn];
       if (cur?.r === r) return changeRead(isbn, cur);
-      const updatedAt = editTime(cur);
-      return changeRead(isbn, cur ? { ...cur, r, updatedAt } : { r, at: updatedAt, updatedAt, t: snap.t || '', by: snap.by || '', cv: snap.cv || '', ...(snap.age ? { age: snap.age } : {}) });
+      const at = Date.now();
+      return changeRead(isbn, cur ? edited(cur, { r }) : { r, at, updatedAt: at, t: snap.t || '', by: snap.by || '', cv: snap.cv || '', ...(snap.age ? { age: snap.age } : {}) });
     },
     memo(isbn, text) {
       const cur = readBooks()[isbn]; if (!cur) return false;
       const memo = String(text || '').trim().slice(0, 200);
       if ((cur.memo || '') === memo) return changeRead(isbn, cur);
-      return changeRead(isbn, { ...cur, memo, updatedAt: editTime(cur) });
+      return changeRead(isbn, edited(cur, { memo }));
     },
     remove(isbn) { return !!readBooks()[isbn] && changeRead(isbn, null); },
     put(isbn, rec) { return !!rec && okStar(rec.r) && changeRead(isbn, rec); },
@@ -497,7 +527,7 @@
     exportText() { return JSON.stringify({ app: 'AgeShelf', kind: 'read', v: 1, exported: new Date().toISOString(), books: readBooks() }, null, 1); },
     canImport() { return retryMirror() && importTarget() !== false; },
     previewImport, // false면 계정 기록 확인 필요, null이면 잘못된 파일
-    applyImport,   // 계정은 비동기. -1 재확인, -2 기기 저장 실패, -3 계정 저장 결과 미확인, -4 계정에만 저장
+    applyImport,   // 계정은 비동기. -1 재확인, -2 기기 저장 실패, -3 계정 저장 결과 미확인, -4 계정에만 저장, -5 독서일 확인
   };
   // ── 빌릴 책 (PLAN 14): 도서관에서 빌리려고 담아 둔 책. 읽은 책과 따로 둔다. 별점을 주면(읽은 책이 되면) 빌릴 책에서 빠진다.
   // 저장 꼴 { v:1, books: { isbn: { at 담은 때(ms), t 제목 원문, by 저자 표기, cv 표지 주소, age 담을 때 보던 나이 } } }, 바뀌면 'ageshelf:want' 이벤트

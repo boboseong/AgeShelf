@@ -20,6 +20,14 @@ const old = { at, r: 2, updatedAt: at, memo: '옛 메모' };
 const latest = { at, r: 5, updatedAt: at + 1, memo: '최신 메모' };
 const backup = JSON.stringify({ books: { [A]: old, [B]: old } });
 
+function mergeBooks(books, patches) {
+  for (const [isbn, patch] of Object.entries(structuredClone(patches))) {
+    const book = { ...books[isbn], ...patch };
+    if (book.updatedAt === null) delete book.updatedAt; // 가짜 deleteField()
+    books[isbn] = book;
+  }
+}
+
 async function setup({ uid = 'one', first = false, local = {}, books = {} } = {}) {
   const data = new Map([['ageshelf.read', JSON.stringify({ v: 1, books: local })]]);
   if (uid) data.set('ageshelf.uid', uid);
@@ -56,7 +64,7 @@ async function setup({ uid = 'one', first = false, local = {}, books = {} } = {}
         return () => {};
       },
       serverTimestamp: () => at, deleteField: () => null, snapshotEqual: (a, b) => isDeepStrictEqual(a.data(), b.data()),
-      setDoc(ref, body) { s.writes.push({ ref, body, ordinary: true }); return s.onWrite?.(); },
+      setDoc(ref, body) { s.writes.push({ ref, body, ordinary: true }); return s.onWrite?.(body); },
       async runTransaction(_, callback) {
         let write;
         const tx = {
@@ -71,7 +79,7 @@ async function setup({ uid = 'one', first = false, local = {}, books = {} } = {}
         }
         if (write) {
           s.writes.push(write);
-          Object.assign(s.books, structuredClone(write.body.books));
+          mergeBooks(s.books, write.body.books);
           s.beforeAck?.();
         }
         return saved;
@@ -409,4 +417,60 @@ test('실패한 계정 쓰기가 남아 있으면 로그인을 유지하고 연�
   await Promise.resolve();
   assert.equal(s.writes[1].body.books[A].r, 5);
   assert.equal(await s.signOut(), true);
+});
+
+test('시각 확인을 거친 계정 복구본에는 예전 수정 시각이 남지 않고 다음 백업에서도 자동 선택되지 않는다', async () => {
+  const s = await setup({ books: { [A]: latest } });
+  await s.auth();
+  s.emit();
+  const future = Date.now() + 86400000;
+  const plan = s.read.previewImport(JSON.stringify({ books: { [A]: { ...old, at: future, updatedAt: future } } }));
+  assert.equal(plan.review[0].restoreAt, latest.at);
+  assert.equal(await s.apply(plan), 0);
+  assert.equal(s.writes.length, 0);
+  s.beforeAck = () => s.emit();
+  assert.equal(await s.read.applyImport(plan, new Set([A])), 1);
+  assert.equal(s.books[A].memo, old.memo);
+  assert.equal(s.books[A].at, latest.at);
+  assert.equal('updatedAt' in s.books[A], false);
+  const other = await setup({ uid: null, local: { [A]: latest } });
+  const next = other.read.previewImport(s.read.exportText());
+  assert.equal(next.review.length, 0);
+  assert.equal(next.conflicts[0].newer, false);
+});
+
+test('미래 독서일을 복구한 뒤 첫 로그인에서는 사용자가 확인한 날짜로 비교한다', async () => {
+  const s = await setup({ uid: null, books: { [A]: latest } });
+  await s.auth(null);
+  const plan = s.read.previewImport(JSON.stringify({ books: { [A]: { ...old, at: Date.now() + 86400000 } } }));
+  assert.equal(s.read.applyImport(plan, new Set([A]), new Map([[A, at - 86400000]])), 1);
+  await s.auth('one');
+  s.emit();
+  assert.deepEqual(s.writes, []);
+  assert.equal(s.read.get(A).memo, latest.memo);
+});
+
+test('시각 확인 복구본은 첫 로그인 전송 실패 뒤 새로고침해도 계정의 옛 수정 시각과 메모를 되살리지 않는다', async () => {
+  const books = { [A]: { ...latest, updatedAt: at + 1000 } };
+  const s = await setup({ uid: null, books });
+  await s.auth(null);
+  const plan = s.read.previewImport(JSON.stringify({ books: { [A]: { r: 2, at: at + 20, updatedAt: at - 1 } } }));
+  assert.equal(s.read.applyImport(plan, new Set([A])), 1);
+  s.onWrite = () => Promise.reject(new Error('offline'));
+  await s.auth('one');
+  s.emit();
+  await new Promise(setImmediate);
+  assert.equal(s.writes[0].body.books[A].memo, '');
+  assert.equal(s.writes[0].body.books[A].updatedAt, null);
+
+  const retry = await setup({ books, local: JSON.parse(s.data.get('ageshelf.read')).books });
+  retry.data.set('ageshelf.sync.dirty', s.data.get('ageshelf.sync.dirty'));
+  retry.onWrite = body => mergeBooks(books, body.books);
+  await retry.auth();
+  assert.equal(retry.writes.length, 1);
+  assert.equal(books[A].memo, '');
+  assert.equal('updatedAt' in books[A], false);
+  retry.emit();
+  const other = await setup({ uid: null, local: { [A]: latest } });
+  assert.equal(other.read.previewImport(retry.read.exportText()).conflicts[0].newer, false);
 });

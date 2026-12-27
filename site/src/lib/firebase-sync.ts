@@ -9,6 +9,11 @@ import { getFirestore, doc, setDoc, onSnapshot, runTransaction, snapshotEqual, d
 import { K, dirty, wdirty, setState, type SaveBackup } from './sync';
 
 type Rec = { r: number; at: number; [k: string]: unknown };
+// merge는 생략한 필드를 남긴다. 첫 서버 응답 전 재전송도 수정 시각 삭제를 명시한다.
+const accountBook = (book: Rec | null) => {
+  if (!book) return deleteField();
+  return book.updatedAt === undefined ? { ...book, updatedAt: deleteField() } : book;
+};
 const R = () => (window as any).AgeShelfRead as { all(): Record<string, Rec>; get(i: string): Rec | null; mirror(b: Record<string, Rec>): boolean; clearAccount(): boolean };
 type Want = { at: number; [k: string]: unknown };
 const W = () => (window as any).AgeShelfWant as { all(): Record<string, Want>; get(i: string): Want | null; mirror(b: Record<string, Want>): void };
@@ -68,7 +73,7 @@ export function start(cfg: object) {
         if (!keys.length && !wkeys.length) break;
         setState({ phase: navigator.onLine ? 'syncing' : 'offline' });
         const books: Record<string, unknown> = {}, want: Record<string, unknown> = {};
-        for (const k of keys) books[k] = R().get(k) ?? deleteField();
+        for (const k of keys) books[k] = accountBook(R().get(k));
         for (const k of wkeys) want[k] = W().get(k) ?? deleteField();
         // 바뀐 쪽만 보낸다. merge 에서 빈 맵({})을 보내면 그 칸이 통째로 비워진다
         await setDoc(ref, { ...(keys.length ? { books } : {}), ...(wkeys.length ? { want } : {}), upd: serverTimestamp() }, { merge: true });
@@ -115,7 +120,8 @@ export function start(cfg: object) {
         saveBackup = (books, current) => runTransaction(db, async (tx) => {
           const latest = await tx.get(target);
           if (!current() || !snapshotEqual(snap, latest)) return false;
-          tx.set(target, { books, upd: serverTimestamp() }, { merge: true });
+          const updates = Object.fromEntries(Object.entries(books).map(([k, b]) => [k, accountBook(b as Rec)]));
+          tx.set(target, { books: updates, upd: serverTimestamp() }, { merge: true });
           return true;
         });
       }
