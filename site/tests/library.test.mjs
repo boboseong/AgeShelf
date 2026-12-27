@@ -21,7 +21,7 @@ function setup(fetch, globals = {}) {
   const document = new EventTarget();
   document.querySelectorAll = () => [];
   const localStorage = { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) };
-  runInNewContext(source, { window, document, localStorage, fetch, ...globals });
+  runInNewContext(source, { window, document, localStorage, fetch, URL, URLSearchParams, ...globals });
   const lib = window.AgeShelfLib;
   lib.directory = async () => ({ libs: [] });
   return { lib, storage, window, document };
@@ -41,6 +41,102 @@ function copyPage(clipboard) {
 }
 
 const settled = () => new Promise(resolve => setImmediate(resolve));
+
+test('공개 도서관 목록 전체에서 직접 검색·POST·제목 복사형을 유지하고 주소가 없으면 열지 않는다', async () => {
+  const { lib } = setup();
+  const { fields, libs } = JSON.parse(await readFile(new URL('../public/data/libs.json', import.meta.url), 'utf8'));
+  for (const row of libs) {
+    const l = Object.fromEntries(fields.map((key, i) => [key, row[i]]));
+    const k = lib.link(l, '9780000000001', '구름빵');
+    const post = l.search.startsWith('POST ');
+    const raw = (post ? l.search.split(' ')[2] : l.search || l.home).trim();
+    if (!raw || raw === '-') {
+      assert.equal(k.href, '', l.code);
+      assert.equal(k.direct, false, l.code);
+      continue;
+    }
+    assert.match(k.href, /^https?:\/\//i, l.code);
+    assert.equal(new URL(k.href).hostname, new URL(/^https?:\/\//i.test(raw) ? raw : 'http://' + raw).hostname, l.code);
+    assert.equal(k.direct, post || /\{[tq]\}/.test(l.search), l.code);
+    assert.equal(k.post, post ? l.search : undefined, l.code);
+  }
+});
+
+test('복사형 주소를 보정하고 잘못된 GET과 POST는 유효한 홈페이지 또는 수동 안내로 돌아간다', () => {
+  const { lib, window, branch, opened, toast } = copyPage();
+  const home = '  lib.yongin.go.kr/dongcheon  ';
+  for (const invalid of ['-', '검색', '/search', '../a', '//example.test', 'ftp://example.test', 'javascript:foo', 'https://-', 'https://lib.test:99999']) {
+    const fallback = lib.link({ search: invalid + '?q={q}', home }, '1', '구름빵');
+    assert.equal(fallback.href, 'http://lib.yongin.go.kr/dongcheon');
+    assert.equal(fallback.direct, false);
+    const post = 'POST utf-8 ' + invalid + ' q={q}';
+    const k = lib.link({ search: post, home: invalid }, '1', '구름빵');
+    assert.equal(k.href, '');
+    assert.equal(k.post, undefined);
+    lib.submitPost(post, '1', '구름빵');
+  }
+  branch.search = ''; branch.home = '-';
+  const card = window.AgeShelfActs('1', '구름빵', true, true, 'https://example.test/book');
+  assert.doesNotMatch(card, /도서관 ↗/);
+  assert.match(card, /data-act="naru"[^>]*보기">정보나루 ↗/);
+  lib.search('1', '구름빵');
+  assert.equal(opened.length, 0);
+  assert.match(toast.innerHTML, /<b>구름빵<\/b>.*ISBN <b>1<\/b>/);
+  branch.home = home;
+  lib.search('1', '구름빵');
+  assert.deepEqual(opened, [['http://lib.yongin.go.kr/dongcheon', '_blank']]);
+});
+
+async function wantPage() {
+  const shelf = await readFile(new URL('../src/pages/shelf.astro', import.meta.url), 'utf8');
+  const render = shelf.slice(shelf.indexOf('const W = window.AgeShelfWant'), shelf.indexOf("$('#wtList').addEventListener('click'"));
+  const { lib, window } = setup(), list = {};
+  lib.holdings = async () => new Set(['123']);
+  window.AgeShelfWant = { all: () => ({ 123: { t: '구름빵' } }) };
+  window.AgeShelfBiblio = { splitTitle: main => ({ main }) };
+  window.AgeShelfCovers = { image: () => '' };
+  window.AgeShelfCvActs = () => '';
+  const $ = id => id === '#wtList' ? list : {};
+  const renderWant = runInNewContext(render + '\nrenderWant', { window, $, base: '', esc: String });
+  return { lib, window, list, renderWant };
+}
+
+test('내 책은 소장 분류를 먼저 보여 주고 유효한 주소가 확인된 경우에만 검색 버튼을 켠다', async () => {
+  for (const home of ['-', 'lib.yongin.go.kr/bojeong']) {
+    const { lib, list, renderWant } = await wantPage();
+    const directory = Promise.withResolvers();
+    lib.directory = () => directory.promise;
+    await renderWant();
+    assert.match(list.innerHTML, /이 도서관에 있는 책.*isbn=123#holdings/s);
+    directory.resolve({ libs: [{ ...saved, home }] });
+    await settled();
+    assert.equal(list.innerHTML.includes('data-find'), home !== '-');
+    assert.equal(list.innerHTML.includes('isbn=123#holdings'), home === '-');
+  }
+});
+
+test('내 책에서 주소만 실패하면 같은 도서관의 소장 결과를 유지하고 공용 목록이나 재시도 결과를 사용한다', async () => {
+  for (const cached of [true, false]) {
+    const { lib, window, list, renderWant } = await wantPage();
+    const dir = { libs: [{ ...saved, home: 'https://example.test/' }] };
+    let holdings = 0, requests = 0;
+    lib.holdings = async () => { holdings++; return new Set(['123']); };
+    lib.directory = async () => {
+      if (window.__libsDir) return window.__libsDir;
+      if (++requests === 1) throw Error('목록 조회 실패');
+      return dir;
+    };
+    await renderWant();
+    await settled();
+    assert.match(list.innerHTML, /이 도서관에 있는 책.*isbn=123#holdings/s);
+    if (cached) { window.__libsDir = dir; lib.set(saved); }
+    await renderWant();
+    await settled();
+    assert.match(list.innerHTML, /data-find/);
+    assert.equal(holdings, 1);
+    assert.equal(requests, cached ? 1 : 2);
+  }
+});
 
 test('제목 복사형은 새 탭을 즉시 열고 복사가 완료돼야 성공을 알린다', async () => {
   const pending = Promise.withResolvers();
@@ -80,7 +176,7 @@ test('늦은 복사 응답은 다음 검색이나 다른 알림을 덮지 않는
   lib.search('2', '다음 책');
   pending.resolve();
   await first;
-  assert.match(toast.textContent, /온라인 검색 주소가 없습니다/);
+  assert.match(toast.innerHTML, /온라인 검색 주소가 없습니다.*<b>다음 책<\/b>.*ISBN <b>2<\/b>/);
   const next = lib.copyTitle('이전 책', '3');
   window.AgeShelfReadToast('빌릴 책에 담았어요');
   await next;
@@ -130,6 +226,7 @@ test('기존 저장만으로는 소장 필터가 켜지지 않고 필터를 꺼�
 
 test('목록 링크는 선택한 곳에서 소장이 확인된 책에만 표시하고 이전 도서관의 늦은 응답은 무시한다', async () => {
   const { lib, window } = setup();
+  window.__libsDir = { libs: [{ code: '111108', search: 'https://example.test/search?q={q}' }] };
   const pending = new Map();
   lib.isbns = (_, code) => new Promise(resolve => pending.set(code, resolve));
   const link = isbn => window.AgeShelfActs(isbn, '책', undefined, true, 'https://example.test/');

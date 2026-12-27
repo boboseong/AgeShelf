@@ -154,7 +154,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
 
     // ── 빌릴 책 (PLAN 14) ── 고른 도서관(나이별 목록과 같은 ageshelf.lib) 한 곳을 기준으로 있는 책을 먼저 보여 준다
     const W = window.AgeShelfWant, L = window.AgeShelfLib;
-    let heldCode = '', held = null;   // 고른 도서관의 소장 ISBN
+    let heldCode = '', held = null, wantDir;   // 고른 도서관의 소장 ISBN과 검색 주소 목록
     let wantRequest = 0, wantLib;
     function wantCard([isbn, x], mode) {
       const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
@@ -176,6 +176,11 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       $('#wtLibOn').hidden = !lib; $('#wtLibNone').hidden = !!lib;
       $('#wtLibName').textContent = lib?.name || '';
       if (!all.length) { $('#wtList').innerHTML = ''; return; }
+      // 소장 분류와 별개로 주소를 확인한다. 실패해도 같은 도서관을 다시 고르면 공용 목록을 재조회한다.
+      if (lib && !wantDir) L.directory(base).then(dir => {
+        wantDir = dir;
+        if (heldCode === lib.code && L.get()?.code === lib.code) renderWant();
+      }).catch(() => {});
       if (lib && heldCode !== lib.code) {
         // 새 도서관 확인 전에는 이전 도서관의 분류와 검색 버튼을 남기지 않는다.
         drawWant(all, null);
@@ -190,8 +195,10 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     function drawWant(all, set) {
       const grid = (rows, mode) => `<div class="grid sh-list wt-list">${rows.map((r) => wantCard(r, mode)).join('')}</div>`;
       if (!set) { $('#wtList').innerHTML = grid(all, 'any'); return; }
+      const library = wantDir?.libs.find(l => l.code === heldCode);
+      const mode = library && L.link(library, '', '').href ? 'held' : 'any';
       const yes = all.filter(([i]) => set.has(i)), no = all.filter(([i]) => !set.has(i));
-      $('#wtList').innerHTML = (yes.length ? `<h3 class="wt-h">이 도서관에 있는 책 <span>${yes.length}권</span></h3>${grid(yes, 'held')}` : '')
+      $('#wtList').innerHTML = (yes.length ? `<h3 class="wt-h">이 도서관에 있는 책 <span>${yes.length}권</span></h3>${grid(yes, mode)}` : '')
         + (no.length ? `<h3 class="wt-h">이 도서관에 소장 정보가 없는 책 <span>${no.length}권</span></h3>${grid(no, 'none')}` : '');
     }
     $('#wtList').addEventListener('click', (e) => {
@@ -249,12 +256,10 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       $('#wtQuery').dispatchEvent(new Event('ageshelf:reset'));
       $('#wtRegion').value = $('#wtSelect').value = '';
       $('#wtSelect').disabled = true;
-      if (lib) L.directory(base).catch(() => {});
       renderWant();
     });
     let last = ''; try { last = localStorage.getItem('ageshelf.shelf.tab') || ''; } catch (e) {}
     showKind(location.hash === '#want' || last === 'want' ? 'want' : 'read');
-    if (L.get()) L.directory(base).catch(() => {});   // '도서관에서 찾기'를 누르는 순간 새 탭이 막히지 않게 미리 받아 둔다
 
     // ── 로그인 동기화 (PLAN 13) ──
     // 잘 되고 있을 때는 아무 말도 하지 않는다(2026-12-22 사용자: "모든 기기와 같은 서재예요" 같은 표현은 불필요). 사용자가 알아야 할 때만 한 줄

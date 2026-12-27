@@ -136,6 +136,17 @@
   // 선택한 도서관 (localStorage). {code, name, region}
   const LIB_KEY = 'ageshelf.lib';
   const LIB_ONLY_KEY = 'ageshelf.libOnly';  // 저장한 곳이 있어도 직접 켜기 전에는 전체에서 찾는다.
+  // 공개 목록에는 '-'나 프로토콜을 생략한 도메인이 섞여 있다. 상대 경로로는 열지 않는다.
+  function libraryUrl(value) {
+    const s = typeof value === 'string' ? value.trim() : '';
+    if (!s || /[\s\\]/.test(s)) return '';
+    const absolute = /^https?:\/\//i.test(s);
+    const host = s.replace(/^https?:\/\//i, '').split(/[/?#]/, 1)[0].replace(/:\d+$/, '');
+    const domain = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+    if (!domain.test(host) && !(absolute && /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host))) return '';
+    const href = absolute ? s : 'http://' + s;
+    try { new URL(href); return href; } catch { return ''; }
+  }
   const version = window.__dataVersion || '';
   const retryData = new Set();
   const jsonData = async (base, file) => {
@@ -251,18 +262,23 @@
     },
     // 도서관별 링크: search 템플릿({q}=ISBN, {t}=제목) → 검색 결과, 자리표시자 없는 검색 페이지 → 제목 복사 후 열기, 없으면 홈페이지
     link(l, isbn, title) {
-      const s = l.search || '';
+      const s = typeof l.search === 'string' ? l.search.trim() : '';
       if (s.startsWith('POST ')) {
         // "POST <인코딩> <action> <k=v&k={t}…>" — 검색어를 URL 로 받지 않는 도서관: 누르면 폼을 만들어 새 탭으로 제출
-        return { href: s.split(' ')[2], direct: true, post: s };
+        const href = libraryUrl(s.split(' ')[2]);
+        if (href) return { href, direct: true, post: s };
+      } else {
+        const href = libraryUrl(s);
+        if (href && (s.includes('{q}') || s.includes('{t}'))) {
+          return { href: href.replace('{q}', encodeURIComponent(isbn)).replace('{t}', encodeURIComponent(this.shortTitle(title))), direct: true };
+        }
+        if (href) return { href, direct: false };
       }
-      if (s.includes('{q}') || s.includes('{t}')) {
-        return { href: s.replace('{q}', encodeURIComponent(isbn)).replace('{t}', encodeURIComponent(this.shortTitle(title))), direct: true };
-      }
-      return { href: s || l.home || '', direct: false };
+      return { href: libraryUrl(l.home), direct: false };
     },
     submitPost(tpl, isbn, title) {
-      const [, enc, action, qs] = tpl.split(' ');
+      const [, enc, raw, qs] = tpl.split(' ');
+      const action = libraryUrl(raw); if (!action) return;
       const t = this.shortTitle(title);
       const f = document.createElement('form');
       f.method = 'POST'; f.action = action; f.target = '_blank'; f.acceptCharset = enc || 'utf-8'; f.style.display = 'none';
@@ -295,7 +311,10 @@
       const k = this.link(l, isbn, title);
       if (k.direct) clearCopyNotice();
       if (k.post) { this.submitPost(k.post, isbn, title); return; }
-      if (!k.href) { window.AgeShelfToast(`${lib.name}은(는) 온라인 검색 주소가 없습니다.`); return; }
+      if (!k.href) {
+        window.AgeShelfToast(`${lib.name}은(는) 온라인 검색 주소가 없습니다. 제목이나 ISBN으로 문의해 주세요.`, { title: this.shortTitle(title), isbn });
+        return;
+      }
       if (!k.direct) this.copyTitle(title, isbn);
       const w = window.open(k.href, '_blank'); if (w) w.opener = null;
     },
@@ -329,8 +348,9 @@
     if (held === undefined && holdings?.code === lib.code) held = holdings.isbns?.has(isbn);
     if (!held) return { on: false, tip: `${lib.name} 소장 정보 없음 (도서관정보나루 기준)` };
     const l = window.__libsDir?.libs.find((x) => x.code === lib.code);
-    const direct = !l || window.AgeShelfLib.link(l, '', '').direct;
-    return { on: true, code: lib.code, tip: direct ? `${lib.name}에서 이 책 검색` : `${lib.name} 검색 페이지를 열고 제목을 복사합니다` };
+    const link = l && window.AgeShelfLib.link(l, isbn, '');
+    if (!link?.href) return { on: false, tip: `${lib.name} 온라인 검색 주소 없음` };
+    return { on: true, code: lib.code, tip: link.direct ? `${lib.name}에서 이 책 검색` : `${lib.name} 검색 페이지를 열고 제목을 복사합니다` };
   }
   function paintLibBtn(el, st) {
     const naru = el.parentElement.querySelector('[data-act="naru"]');
