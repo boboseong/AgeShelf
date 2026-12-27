@@ -3,6 +3,11 @@
   <h2 id="shPreviewTitle">읽은 책 불러오기</h2>
   <p id="shSummary"></p>
   <div class="review">
+    <div id="shRecovery" hidden>
+      <p id="shRecoveryNote"></p>
+      <button type="button" id="shOriginal">손상 원본 내려받기</button>
+      <label><input type="checkbox" id="shConfirm" disabled />파일이 저장된 것을 확인했고, 손상된 기록을 교체할게요.</label>
+    </div>
     <details id="shAdded">
       <summary>추가할 책 보기</summary>
       <ul></ul>
@@ -17,7 +22,7 @@
       <div id="shReviewRows"></div>
     </div>
   </div>
-  <p class="note">파일에 없는 책은 그대로 둬요. <span id="shSyncNote"></span></p>
+  <p class="note"><span id="shKeep">파일에 없는 책은 그대로 둬요. </span><span id="shSyncNote"></span></p>
   <p id="shImportError" role="alert" hidden></p>
   <div class="actions">
     <button type="button" id="shCancel" autofocus>취소</button>
@@ -41,6 +46,7 @@
     const checked = () => [...conflicts.querySelectorAll('input:checked'), ...review.querySelectorAll('input:checked')];
     let plan, applying = false;
     function syncWarning() {
+      if (R.stored().issue === 'blocked') return '읽은 책 기록에 접근할 수 없어요. 브라우저 저장 권한을 확인해 주세요.';
       const state = window.AgeShelfAuth?.state;
       if (!navigator.onLine || state?.phase === 'offline') return '계정 기록을 확인하려면 인터넷에 연결한 뒤 다시 시도해 주세요.';
       if (!state || state.phase === 'checking') return '로그인을 확인하고 있어요. 확인이 끝나면 파일을 다시 선택해 주세요.';
@@ -69,13 +75,22 @@
     }
     function updateCount() {
       const n = plan.added.length + checked().length;
-      $('shApply').disabled = applying || !n;
-      $('shApply').textContent = `${n.toLocaleString()}권 적용`;
+      const deviceOnly = !n && plan.recovery && plan.saveBackup && plan.before !== '{}';
+      $('shApply').disabled = applying || (!n && !deviceOnly) || !!plan.recovery && !$('shConfirm').checked;
+      $('shApply').textContent = deviceOnly ? '계정 기록으로 기기 복구' : `${n.toLocaleString()}권 적용`;
     }
     function showPreview(text) {
       plan = R.previewImport(text);
       if (plan === false) return window.AgeShelfReadToast(syncWarning());
       if (!plan) return window.AgeShelfReadToast('아이의 서재 기록 파일이 아니에요');
+      $('shRecovery').hidden = !plan.recovery;
+      $('shKeep').hidden = !!plan.recovery;
+      $('shConfirm').checked = false;
+      $('shConfirm').disabled = true;
+      $('shOriginal').textContent = plan.recovery?.raw === null ? '남은 미전송 목록 내려받기' : '손상 원본 내려받기';
+      if (plan.recovery) $('shRecoveryNote').textContent = plan.saveBackup
+        ? '이 기기의 손상된 기록과 미전송 변경을 계정 기록으로 교체하고, 선택한 내용만 계정에 반영해요.'
+        : '이 기기의 손상된 기록을 백업 파일에서 고른 내용으로 교체해요.';
       $('shSyncNote').textContent = plan.saveBackup
         ? '이 기기와 로그인한 계정에 저장해요.'
         : '이 기기에만 저장해요. 계정에 복원하려면 먼저 로그인해 주세요.';
@@ -135,6 +150,17 @@
     });
     conflicts.addEventListener('change', updateCount);
     review.addEventListener('change', updateCount);
+    $('shOriginal').addEventListener('click', () => {
+      try {
+        if (!R.downloadOriginal(plan)) return checkPreview();
+        $('shConfirm').disabled = false;
+        $('shImportError').hidden = true;
+      } catch {
+        $('shImportError').hidden = false;
+        $('shImportError').textContent = '파일을 내려받지 못했어요. 다운로드 권한을 확인해 주세요.';
+      }
+    });
+    $('shConfirm').addEventListener('change', updateCount);
     document.addEventListener('ageshelf:auth', checkPreview);
     document.addEventListener('ageshelf:read', checkPreview);
     window.addEventListener('offline', checkPreview);
@@ -155,20 +181,23 @@
         if (!date.reportValidity()) return;
         dates.set(isbn, new Date(date.value + 'T00:00:00').getTime());
       }
-      applying = conflicts.inert = review.inert = $('shApply').disabled = $('shCancel').disabled = true;
+      applying = conflicts.inert = review.inert = $('shRecovery').inert = $('shApply').disabled = $('shCancel').disabled = true;
       $('shApply').textContent = '적용 중…';
       let n;
       try {
-        const result = R.applyImport(plan, selected, dates);
+        const result = R.applyImport(plan, selected, dates, $('shConfirm').checked);
         n = typeof result === 'number' ? result : await result;
       } catch { n = plan.uid ? -3 : -2; }
-      applying = conflicts.inert = review.inert = $('shCancel').disabled = false;
+      applying = conflicts.inert = review.inert = $('shRecovery').inert = $('shCancel').disabled = false;
       updateCount();
       if (n === -1) {
         const message = !navigator.onLine && plan.uid ? syncWarning()
           : '미리보는 동안 계정이나 기록이 바뀌었어요. 파일을 다시 선택해 주세요.';
         dialog.close();
         window.AgeShelfReadToast(message);
+      } else if (n === -6) {
+        $('shImportError').hidden = false;
+        $('shImportError').textContent = '파일을 먼저 내려받고 저장 여부를 확인해 주세요.';
       } else if (n === -5) {
         $('shImportError').hidden = false;
         $('shImportError').textContent = '읽은 날을 확인해 주세요. 미래 날짜는 사용할 수 없어요.';
@@ -182,7 +211,7 @@
           : '계정에 반영했지만 이 기기에는 적용되지 않았어요. 인터넷 연결과 브라우저 저장 공간을 확인해 주세요.');
       } else {
         dialog.close();
-        window.AgeShelfReadToast(`${n.toLocaleString()}권을 불러왔어요`);
+        window.AgeShelfReadToast(n ? `${n.toLocaleString()}권을 불러왔어요` : '계정 기록으로 이 기기의 사본을 복구했어요.');
       }
     });
   })();
@@ -196,6 +225,8 @@
   h2 { font-size:19px; }
   h3 { font-size:15px; margin:14px 0 4px; color:#9a4a12; }
   .review { overflow:auto; overscroll-behavior:contain; }
+  #shRecovery { margin-bottom:10px; color:#9a4a12; }
+  #shRecovery button { margin:8px 0; }
   summary { cursor:pointer; color:var(--accent2); padding:6px 0; }
   article { margin-top:10px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; }
   label { display:flex; align-items:center; gap:8px; cursor:pointer; min-height:32px; }

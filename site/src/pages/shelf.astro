@@ -78,6 +78,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     <a class="sh-go" href={`${base}/age/${firstAge}`}>나이별 목록 보러 가기</a>
   </div>
   <div class="sh-backup">
+    <p id="shStorageIssue" role="alert" hidden></p>
     <p id="shBackupTx">기록은 이 브라우저에만 저장돼요. 브라우저 기록을 지우면 함께 사라져요.</p>
     <div>
       <button type="button" id="shExport">기록 파일로 받기</button>
@@ -112,9 +113,16 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       </div>`;
     }
     function render() {
+      const { issue, raw } = R.stored();
+      $('#shStorageIssue').hidden = !issue;
+      $('#shStorageIssue').textContent = issue === 'corrupt'
+        ? (raw === null ? '읽은 책 기록이 사라지고 미전송 목록만 남았어요.' : '이 기기의 읽은 책 기록이 손상되어 저장을 멈췄어요.')
+          + ' 파일에서 불러오기로 백업을 고른 뒤 남은 기록을 내려받고 복구해 주세요.'
+        : '이 기기의 기록에 접근할 수 없어요. 브라우저 저장 권한을 확인해 주세요.';
       const all = Object.entries(R.all()), now = new Date();
-      const has = all.length > 0;
-      $('#shStats').hidden = $('#shSorts').hidden = $('#shList').hidden = !has; $('#shEmpty').hidden = has;
+      const has = !issue && all.length > 0;
+      $('#shStats').hidden = $('#shSorts').hidden = $('#shList').hidden = !has;
+      $('#shEmpty').hidden = has || !!issue || !!window.AgeShelfAuth?.state.ownerConflict;
       $('#stAll').innerHTML = `${all.length.toLocaleString()}<small>권</small>`;
       $('#stMonth').innerHTML = `${all.filter(([, x]) => { const d = new Date(x.at); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); }).length.toLocaleString()}<small>권</small>`;
       $('#stFive').innerHTML = `${all.filter(([, x]) => x.r === 5).length.toLocaleString()}<small>권</small>`;
@@ -148,9 +156,10 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       }
     });
     $('#shExport').addEventListener('click', () => {
+      const text = R.exportText(); if (!text) return;
       const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([R.exportText()], { type: 'application/json' })); a.download = `아이의서재-읽은책-${ymd}.json`;
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = `아이의서재-읽은책-${ymd}.json`;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
     document.addEventListener('ageshelf:read', render);

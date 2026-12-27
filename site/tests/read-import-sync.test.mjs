@@ -36,7 +36,8 @@ async function setup({ uid = 'one', first = false, local = {}, books = {} } = {}
   const localStorage = { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
   const window = new EventTarget(), document = new EventTarget(), navigator = { onLine: true };
   document.querySelectorAll = () => [];
-  const context = createContext({ window, document, navigator, localStorage, CustomEvent, addEventListener: window.addEventListener.bind(window) });
+  const URL = { createObjectURL(blob) { s.download = blob; return 'blob:test'; }, revokeObjectURL() {} };
+  const context = createContext({ window, document, navigator, localStorage, CustomEvent, Blob, URL, setTimeout: f => f(), addEventListener: window.addEventListener.bind(window) });
   runInContext(card, context);
   const s = {
     data, localStorage, books, writes: [], read: window.AgeShelfRead,
@@ -99,6 +100,7 @@ async function setup({ uid = 'one', first = false, local = {}, books = {} } = {}
     class Element extends EventTarget {
       open = false;
       children = [];
+      click() { if (this.download && s.denyDownload) throw new Error('download denied'); this.dispatchEvent(new Event('click')); }
       querySelector(k) { return this[k] ??= new Element(); }
       querySelectorAll(k) { return k === 'span' ? [{}, {}] : this.children.map(row => row.input).filter(box => box.checked); }
       appendChild(el) { this.children.push(el); }
@@ -123,6 +125,381 @@ async function setup({ uid = 'one', first = false, local = {}, books = {} } = {}
   };
   return s;
 }
+
+const broken = '{"v":1,"books":{"9780000000001":{"memo":"원본';
+const dirtyA = JSON.stringify({ [A]: 1 });
+const tick = () => new Promise(setImmediate);
+
+test('손상된 기기 기록은 일반 저장·사본·삭제·잘못된 파일로 덮지 않고 원문 저장과 확인 후에만 교체한다', async () => {
+  const s = await setup({ uid: null, local: { [A]: old } }), $ = s.dialog();
+  await s.auth();
+  assert.equal(s.read.count(), 1); // 손상 전 캐시가 있어도 보호한다.
+  s.data.set('ageshelf.read', broken);
+  assert.equal(s.read.stored().issue, 'corrupt');
+  assert.equal(s.read.set(B, 2), false);
+  assert.equal(s.read.memo(A, '수정'), false);
+  assert.equal(s.read.remove(A), false);
+  assert.equal(s.read.mirror({}), false);
+  assert.equal(s.read.clearAccount(), false);
+  assert.equal(s.read.previewImport('{"books":{}}'), null);
+  assert.equal(s.read.previewImport('{"books":{"9780000000001":{"r":0}}}'), null);
+  const plan = s.preview();
+  assert.equal(s.read.applyImport(plan, new Set(), undefined, true), -6);
+  await s.select();
+  assert.equal($('shRecovery').hidden, false);
+  assert.equal($('shApply').disabled, true);
+  s.denyDownload = true;
+  $('shOriginal').click();
+  assert.equal($('shConfirm').disabled, true);
+  assert.match($('shImportError').textContent, /내려받지 못/);
+  s.denyDownload = false;
+  $('shOriginal').click();
+  assert.equal(await s.download.text(), broken);
+  assert.equal($('shApply').disabled, true);
+  $('shCancel').click();
+  assert.equal(s.data.get('ageshelf.read'), broken);
+  await s.select();
+  assert.equal($('shConfirm').disabled, true);
+  $('shOriginal').click();
+  $('shConfirm').checked = true;
+  $('shConfirm').dispatchEvent(new Event('change'));
+  assert.equal($('shApply').disabled, false);
+  const write = s.localStorage.setItem;
+  s.localStorage.setItem = () => { throw new Error('quota'); };
+  $('shApply').click();
+  assert.equal(s.data.get('ageshelf.read'), broken);
+  assert.equal($('shPreview').open, true);
+  s.localStorage.setItem = write;
+  $('shApply').click();
+  assert.equal(s.read.get(B).memo, old.memo);
+  assert.equal($('shPreview').open, false);
+  assert.deepEqual([...s.data.keys()], ['ageshelf.read']);
+});
+
+test('이전 로그인에서 읽기 거부·손상·키 누락 시 첫 응답 전후 미전송을 삭제로 보내지 않고 정상 삭제는 전송한다', async () => {
+  for (const issue of ['blocked', 'corrupt', null, 0, false, 'missing', 'deleted']) {
+    const s = await setup({ books: { [A]: latest } });
+    s.data.set('ageshelf.sync.dirty', dirtyA);
+    const get = s.localStorage.getItem;
+    if (issue === 'blocked') s.localStorage.getItem = k => { if (k === 'ageshelf.read') throw new Error('denied'); return get(k); };
+    if (issue === 'corrupt') s.data.set('ageshelf.read', broken);
+    if (!issue) s.data.set('ageshelf.read', JSON.stringify({ books: { [A]: issue } }));
+    if (issue === 'missing') s.data.delete('ageshelf.read');
+    await s.auth();
+    if (issue === 'deleted') {
+      assert.equal(s.writes[0].body.books[A], null);
+      continue;
+    }
+    assert.equal(s.preview(), false);
+    assert.equal(s.read.stored().issue, issue === 'blocked' ? 'blocked' : 'corrupt');
+    assert.deepEqual(s.writes, []);
+    s.emit({ fromCache: true });
+    assert.equal(s.preview(), false);
+    s.emit();
+    assert.equal(s.state().phase, 'error');
+    assert.equal(await s.signOut(), false);
+    assert.equal(s.data.get('ageshelf.sync.dirty'), dirtyA);
+    assert.deepEqual(s.writes, []);
+    if (issue === 'blocked') {
+      assert.equal(s.preview(), false);
+      assert.equal(s.read.set(A, 3), false);
+      assert.match(s.state().msg, /권한/);
+    } else if (issue === 'missing') {
+      s.dialog();
+      const plan = s.preview();
+      assert.equal(s.read.downloadOriginal(plan), true);
+      assert.equal(await s.download.text(), dirtyA);
+      assert.equal(await s.read.applyImport(plan, new Set(), undefined, true), 1);
+      assert.equal(s.read.get(A).r, 5);
+      assert.deepEqual(Object.keys(s.writes[0].body.books), [B]);
+    } else {
+      assert.match(s.state().msg, /손상/);
+      assert.equal(s.data.get('ageshelf.read'), !issue ? JSON.stringify({ books: { [A]: issue } }) : broken);
+    }
+  }
+});
+
+test('읽기 권한이 돌아오면 파일 선택이 첫 로그인 병합과 미전송 기록 확인을 재시도한다', async () => {
+  for (const first of [true, false]) {
+    const local = { ...old, at: at + 3, updatedAt: at + 3 };
+    const s = await setup({ first, local: { [A]: local }, books: { [A]: latest } });
+    if (!first) s.data.set('ageshelf.sync.dirty', dirtyA);
+    const get = s.localStorage.getItem;
+    s.localStorage.getItem = k => { if (k === 'ageshelf.read') throw new Error('denied'); return get(k); };
+    await s.auth();
+    s.emit();
+    assert.equal(s.read.canImport(), false);
+    assert.deepEqual(s.writes, []);
+    s.localStorage.getItem = get;
+    s.onWrite = body => mergeBooks(s.books, body.books);
+    assert.equal(s.read.canImport(), false);
+    if (first) {
+      s.emit({ fromCache: true });
+      assert.deepEqual(s.writes, []);
+      s.emit();
+    }
+    await tick();
+    s.emit();
+    assert.equal(s.writes.length, 1);
+    assert.deepEqual(s.books[A], local);
+    assert.equal(s.read.canImport(), true);
+    assert.equal(s.preview().conflicts[0].current.at, local.at);
+  }
+});
+
+test('계정 표시 없이 미전송 목록만 남으면 익명 인증 알림과 다음 로그인도 삭제하지 않는다', async () => {
+  const s = await setup({ uid: null, books: { [A]: latest } });
+  s.data.delete('ageshelf.read');
+  s.data.set('ageshelf.sync.dirty', dirtyA);
+  await s.auth(null);
+  assert.equal(s.read.stored().issue, 'corrupt');
+  assert.equal(s.data.get('ageshelf.sync.dirty'), dirtyA);
+  assert.equal(s.read.set(B, 2), false);
+  await s.auth('two');
+  s.emit();
+  assert.equal(s.data.get('ageshelf.sync.dirty'), dirtyA);
+  assert.equal(s.data.has('ageshelf.read'), false);
+  assert.deepEqual(s.writes, []);
+});
+
+test('권한 회복 뒤 손상이 드러나도 첫 로그인·기존 계정 확인은 재개하고 원본을 유지한다', async () => {
+  for (const first of [true, false]) {
+    const s = await setup({ first, books: { [A]: latest } });
+    s.data.set('ageshelf.read', broken);
+    s.data.set('ageshelf.sync.dirty', dirtyA);
+    const get = s.localStorage.getItem;
+    s.localStorage.getItem = k => { if (!first || k === 'ageshelf.read') throw new Error('denied'); return get(k); };
+    await s.auth();
+    if (first) s.emit();
+    assert.equal(s.read.canImport(), false);
+    s.localStorage.getItem = get;
+    assert.equal(first ? s.read.canImport() : s.preview(), false);
+    s.emit({ fromCache: true });
+    assert.equal(s.preview(), false);
+    s.emit();
+    assert.equal(s.read.canImport(), true);
+    assert.equal(s.preview().conflicts[0].current.r, 5);
+    assert.equal(s.data.get('ageshelf.read'), broken);
+    assert.equal(s.data.get('ageshelf.sync.dirty'), dirtyA);
+    assert.deepEqual(s.writes, []);
+  }
+});
+
+test('다른 탭 계정 전환 직후 이전 계정의 재연결·늦은 응답·로그아웃은 새 계정 사본과 미전송 목록을 건드리지 않는다', async () => {
+  for (const mode of ['online', 'ack', 'snapshot', 'signOut']) {
+    const s = await setup({ books: { [A]: old } });
+    await s.auth();
+    s.emit();
+    let ack;
+    if (mode === 'ack') {
+      s.onWrite = () => new Promise(resolve => { ack = resolve; });
+      assert.equal(s.read.set(A, 3), true);
+    }
+    if (mode === 'online') s.network(false);
+    s.data.set('ageshelf.uid', 'two');
+    s.data.set('ageshelf.sync.uid', 'two');
+    const next = JSON.stringify({ v: 1, books: { [B]: latest } });
+    s.data.set('ageshelf.read', next);
+    if (mode !== 'signOut') s.data.set('ageshelf.sync.dirty', JSON.stringify({ [A]: 1, [B]: 1 }));
+    const pending = s.data.get('ageshelf.sync.dirty');
+    if (mode === 'online') s.network(true);
+    if (mode === 'ack') ack();
+    if (mode === 'snapshot') s.emit();
+    if (mode === 'signOut') assert.equal(await s.signOut(), false);
+    await tick();
+    assert.equal(s.writes.length, mode === 'ack' ? 1 : 0);
+    assert.equal(s.data.get('ageshelf.read'), next);
+    assert.equal(s.data.get('ageshelf.sync.dirty'), pending);
+    assert.equal(s.data.get('ageshelf.uid'), 'two');
+    assert.equal(s.read.canImport(), false);
+  }
+});
+
+test('첫 로그인 표시 저장이 실패하면 같은 소유일 때만 재시도하고 처음 병합을 한 번만 보낸다', async () => {
+  for (const key of ['ageshelf.uid', 'ageshelf.sync.uid']) for (const switched of [false, true]) {
+    const local = { ...old, at: at + 2, updatedAt: at + 2 };
+    const s = await setup({ uid: null, local: { [A]: local }, books: { [A]: latest } });
+    const write = s.localStorage.setItem;
+    s.localStorage.setItem = (k, v) => { if (k === key) throw new Error('quota'); write(k, v); };
+    await s.auth('one');
+    if (key === 'ageshelf.sync.uid') s.emit();
+    assert.equal(s.state().phase, 'error');
+    assert.equal(s.read.get(A).at, local.at);
+    assert.deepEqual(s.writes, []);
+    assert.equal(s.data.has('ageshelf.sync.dirty'), false);
+    s.localStorage.setItem = write;
+    if (switched) {
+      s.data.set('ageshelf.uid', 'two');
+      s.data.set('ageshelf.sync.uid', 'two');
+      s.network(true);
+      assert.equal(s.read.canImport(), false);
+      assert.equal(await s.signOut(), false);
+      assert.equal(s.data.get('ageshelf.uid'), 'two');
+      assert.deepEqual(s.writes, []);
+      continue;
+    }
+    s.onWrite = body => mergeBooks(s.books, body.books);
+    if (key === 'ageshelf.uid') s.network(true);
+    else assert.equal(s.read.canImport(), false);
+    s.emit({ fromCache: true });
+    assert.deepEqual(s.writes, []);
+    s.emit();
+    await tick();
+    s.emit();
+    assert.equal(s.writes.length, 1);
+    assert.deepEqual(s.books[A], local);
+    assert.equal(s.read.canImport(), true);
+    assert.equal(await s.signOut(), true);
+  }
+});
+
+test('계정 소유가 충돌할 때만 기존 사본을 숨기고 원래 계정 복귀와 정상 로그아웃을 허용한다', async () => {
+  const s = await setup({ books: { [A]: latest } });
+  await s.auth();
+  s.emit();
+  const saved = s.data.get('ageshelf.read');
+  await s.auth('two');
+  assert.equal(s.state().ownerConflict, true);
+  assert.equal(s.read.count(), 0);
+  assert.equal(s.read.get(A), null);
+  assert.equal(s.read.exportText(), null);
+  assert.equal(s.read.canImport(), false);
+  assert.equal(s.read.set(A, 2), false);
+  assert.equal(s.data.get('ageshelf.read'), saved);
+  await s.auth('one');
+  s.emit();
+  assert.equal(s.read.get(A).memo, latest.memo);
+  assert.equal(await s.signOut(), true);
+  s.books = {};
+  await s.auth('two');
+  s.emit();
+  assert.equal(s.read.count(), 0);
+  assert.equal(s.read.canImport(), true);
+  assert.deepEqual(s.writes, []);
+});
+
+test('인증 알림 전 다른 탭의 계정 사본과 소유 확인이 거부된 캐시는 표시·내보내지 않는다', async () => {
+  for (const blocked of [false, true]) {
+    const s = await setup({ books: { [A]: old } });
+    s.dialog();
+    await s.auth();
+    s.emit();
+    assert.equal(s.read.get(A).memo, old.memo);
+    const get = s.localStorage.getItem;
+    if (blocked) {
+      s.localStorage.getItem = () => { throw new Error('denied'); };
+      await s.auth('two');
+    } else {
+      s.data.set('ageshelf.uid', 'two');
+      s.data.set('ageshelf.sync.uid', 'two');
+      s.data.set('ageshelf.read', JSON.stringify({ v: 1, books: { [B]: latest } }));
+      s.storage('ageshelf.uid');
+      assert.equal(s.read.exportText(), null);
+      s.storage('ageshelf.read');
+    }
+    assert.equal(s.read.get(A), null);
+    assert.equal(s.read.get(B), null);
+    assert.equal(s.read.exportText(), null);
+    assert.equal(s.read.canImport(), false);
+    s.localStorage.getItem = get;
+    if (!blocked) s.books = { [B]: latest };
+    await s.auth(blocked ? 'one' : 'two');
+    s.emit();
+    assert.equal(s.read.get(blocked ? A : B).memo, blocked ? old.memo : latest.memo);
+    assert.equal(s.read.canImport(), true);
+    assert.deepEqual(s.writes, []);
+  }
+});
+
+test('복구 도중 계정에만 반영됐으면 원본과 변경 목록을 지키고, 다음 확인은 계정에 중복 전송하지 않는다', async () => {
+  const s = await setup({ books: { [A]: latest } }), $ = s.dialog();
+  s.data.set('ageshelf.read', broken);
+  s.data.set('ageshelf.sync.dirty', dirtyA);
+  await s.auth();
+  s.emit();
+  const write = s.localStorage.setItem;
+  s.localStorage.setItem = (k, v) => { if (k === 'ageshelf.read') throw new Error('quota'); write(k, v); };
+  for (const retry of [false, true]) {
+    await s.select();
+    $('shOriginal').click();
+    $('shConfirm').checked = true;
+    $('shConfirm').dispatchEvent(new Event('change'));
+    if (retry) assert.equal($('shApply').textContent, '계정 기록으로 기기 복구');
+    $('shApply').click();
+    await tick();
+    assert.equal(s.writes.length, 1);
+    if (!retry) {
+      assert.match(s.message, /이 기기에는 적용되지/);
+      assert.equal(s.data.get('ageshelf.read'), broken);
+      assert.equal(s.data.get('ageshelf.sync.dirty'), dirtyA);
+      s.localStorage.setItem = write;
+      s.emit();
+    }
+  }
+  assert.equal(s.read.get(A).r, 5);
+  assert.equal(s.read.get(B).memo, old.memo);
+  assert.equal(s.data.get('ageshelf.sync.dirty'), '{}');
+});
+
+test('손상 복구는 확인된 계정과 비교하고 선택한 변경만 전송한다. 먼저 도착한 서버 사본도 보존한다', async () => {
+  const C = '9780000000003';
+  for (const early of [true, false]) {
+    const s = await setup({ first: !early, books: { [A]: latest, [C]: latest } }), $ = s.dialog();
+    s.data.set('ageshelf.read', broken);
+    s.data.set('ageshelf.sync.dirty', dirtyA);
+    await s.auth();
+    s.emit({ fromCache: true });
+    assert.equal(s.preview(), false);
+    s.emit();
+    assert.equal(s.read.canImport(), true);
+    assert.equal(s.preview().conflicts[0].current.r, 5);
+    await s.select();
+    $('shOriginal').click();
+    $('shConfirm').checked = true;
+    $('shConfirm').dispatchEvent(new Event('change'));
+    assert.equal(s.data.get('ageshelf.read'), broken);
+    if (early) s.beforeAck = () => s.emit();
+    $('shApply').click();
+    await tick();
+    assert.equal(s.writes.length, 1);
+    assert.deepEqual(Object.keys(s.writes[0].body.books), [B]);
+    assert.deepEqual(s.books[A], latest);
+    assert.equal(s.read.get(A).r, 5);
+    assert.equal(s.read.get(C).r, 5);
+    assert.equal(s.read.get(B).memo, old.memo);
+    assert.equal(s.data.get('ageshelf.sync.dirty'), '{}');
+    assert.equal(s.state().phase, 'synced');
+    assert.equal(await s.signOut(), true);
+    assert.equal([...s.data.values()].some(v => v.includes('원본')), false);
+  }
+});
+
+test('손상 복구 중 원본·계정·서버·연결이 바뀌면 원본과 보류 중인 변경을 지킨다', async () => {
+  for (const change of ['raw', 'account', 'logout', 'remote', 'offline', 'dirty']) {
+    const s = await setup({ books: { [A]: latest } });
+    s.dialog();
+    s.data.set('ageshelf.read', broken);
+    s.data.set('ageshelf.sync.dirty', dirtyA);
+    await s.auth();
+    s.emit();
+    const plan = s.preview();
+    assert.equal(s.read.downloadOriginal(plan), true);
+    assert.equal(await s.apply(plan), -6);
+    if (change === 'raw') s.data.set('ageshelf.read', broken + '추가');
+    if (change === 'account' || change === 'logout') {
+      await s.auth(change === 'account' ? 'two' : null);
+      assert.equal(s.read.canImport(), false);
+      assert.equal(s.data.get('ageshelf.uid'), 'one');
+    }
+    if (change === 'remote') s.books[B] = latest;
+    if (change === 'offline') s.network(false);
+    if (change === 'dirty') s.data.set('ageshelf.sync.dirty', '{"other":1}');
+    assert.equal(await s.read.applyImport(plan, new Set(), undefined, true), -1);
+    assert.deepEqual(s.writes, []);
+    assert.ok(s.data.get('ageshelf.read').startsWith(broken));
+    if (change !== 'dirty') assert.equal(s.data.get('ageshelf.sync.dirty'), dirtyA);
+  }
+});
 
 test('미리보기는 로그인 확인과 동기화를 구분하고, 같은 인증 알림에는 비교와 선택을 유지한다', async () => {
   const s = await setup({ books: { [A]: latest } }), $ = s.dialog();

@@ -10,6 +10,7 @@ export type AuthState = {
   ready: boolean;          // 설정이 있어 로그인 기능을 쓸 수 있는지
   loaded: boolean;         // SDK 를 불러와 버튼을 누를 수 있는지
   user: AuthUser | null;
+  ownerConflict?: boolean; // 다른 계정의 기기 사본은 표시하거나 내보내지 않는다.
   phase: 'out' | 'checking' | 'syncing' | 'synced' | 'offline' | 'error';
   msg?: string;
 };
@@ -32,13 +33,20 @@ export const wdirty = pending(K.wdirty);   // 빌릴 책 (PLAN 14)
 
 let state: AuthState = { ready: !!FIREBASE_CONFIG, loaded: false, user: null, phase: ls.get(K.uid) ? 'checking' : 'out' };
 export function setState(p: Partial<AuthState>) {
+  const hidden = !!state.ownerConflict;
   state = { ...state, ...p };
   document.dispatchEvent(new CustomEvent('ageshelf:auth', { detail: state }));
+  if (hidden !== !!state.ownerConflict) document.dispatchEvent(new CustomEvent('ageshelf:read'));
 }
 
 // 계정 백업은 미리보기 때 확인한 서버 문서가 그대로일 때만 쓴다.
 export type SaveBackup = (books: Record<string, unknown>, current: () => boolean) => Promise<boolean>;
-type Engine = { signIn(): void; signOut(): Promise<boolean>; flush(): void; retryMirror(): boolean; readonly saveBackup: SaveBackup | null };
+type Engine = {
+  signIn(): void; signOut(): Promise<boolean>; flush(): void; retryMirror(): boolean;
+  readonly saveBackup: SaveBackup | null;
+  readonly recovery: { books: Record<string, unknown>; saveBackup: SaveBackup } | null;
+  recovered(): void;
+};
 let engine: Engine | null = null;
 let loading: Promise<Engine | null> | null = null;
 function load(): Promise<Engine | null> {
@@ -68,6 +76,8 @@ document.addEventListener('ageshelf:want', (e) => {
   get state() { return state; },
   retryMirror: () => engine?.retryMirror(),
   get saveBackup() { return state.user && state.phase === 'synced' ? engine?.saveBackup : null; },
+  get recovery() { return state.user ? engine?.recovery : null; },
+  recovered: () => engine?.recovered(),
   prepare: () => load(),                               // 내 책: 버튼을 누르는 순간 팝업이 막히지 않게 미리 불러 둔다
   signIn: () => { if (engine) engine.signIn(); else load().then((en) => en?.signIn()); },
   signOut: () => engine?.signOut(),

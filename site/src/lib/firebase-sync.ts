@@ -14,12 +14,15 @@ const accountBook = (book: Rec | null) => {
   if (!book) return deleteField();
   return book.updatedAt === undefined ? { ...book, updatedAt: deleteField() } : book;
 };
-const R = () => (window as any).AgeShelfRead as { all(): Record<string, Rec>; get(i: string): Rec | null; mirror(b: Record<string, Rec>): boolean; clearAccount(): boolean };
+const R = () => (window as any).AgeShelfRead as {
+  all(): Record<string, Rec>; stored(): { issue?: 'blocked' | 'corrupt'; books?: Record<string, Rec> };
+  mirror(b: Record<string, Rec>): boolean; clearAccount(): boolean;
+};
 type Want = { at: number; [k: string]: unknown };
 const W = () => (window as any).AgeShelfWant as { all(): Record<string, Want>; get(i: string): Want | null; mirror(b: Record<string, Want>): void };
 const ls = {
   get: (k: string) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
-  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch (e) {} },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); return true; } catch { return false; } },
   del: (k: string) => { try { localStorage.removeItem(k); } catch (e) {} },
 };
 const ERR: Record<string, string> = {
@@ -41,43 +44,77 @@ export function start(cfg: object) {
   let user: User | null = null, ref: DocumentReference | null = null, unsub: Unsubscribe | null = null;
   let remote: Record<string, Rec> | null = null, remoteWant: Record<string, Want> = {}, flushing = false, again = false;
   let saveBackup: SaveBackup | null = null, generation = 0, firstLogin = false;
-  let mirrorFailed = false;
+  let mirrorFailed = false, readBlocked = false;
+  let markerRetry: { uid: string | null; owner: string | null } | null = null;
 
   const who = (u: User) => ({ name: u.displayName || '', email: u.email || '', photo: u.photoURL || '' });
+  function markerFailed(uid: string | null, owner: string | null) {
+    ++generation;
+    unsub?.(); unsub = null;
+    markerRetry = { uid, owner };
+    setState({ user: user && who(user), phase: 'error', msg: '계정 표시를 저장하지 못했어요. 브라우저 저장 공간과 권한을 확인하고 다시 시도해 주세요.' });
+  }
+  function retryMarker() {
+    if (!markerRetry) return false;
+    // 실패 당시의 두 표시가 그대로일 때만 재시도한다. 다른 탭이 전환한 계정은 건드리지 않는다.
+    if (user && ls.get(K.uid) === markerRetry.uid && ls.get(K.synced) === markerRetry.owner) identify(user);
+    return true;
+  }
+  // 다른 탭의 계정 전환은 Firebase 알림보다 먼저 저장소에 반영될 수 있다.
+  function ownsCopy() {
+    if (!user || markerRetry) return false;
+    try {
+      const owner = localStorage.getItem(K.synced);
+      return localStorage.getItem(K.uid) === user.uid && (owner === user.uid || (firstLogin && !owner));
+    } catch { return false; }
+  }
   const clean = () => !flushing && !Object.keys(dirty.all()).length && !Object.keys(wdirty.all()).length;
   const idle = () => {
-    if (!user || !clean()) return;
+    if (!ownsCopy()) return;
+    const issue = R().stored().issue;
+    readBlocked = issue === 'blocked';
+    if (issue) return setState({ phase: 'error', msg: issue === 'corrupt'
+      ? '이 기기 기록이 손상돼 읽은 책 동기화를 멈췄어요. 백업 파일로 복구해 주세요.'
+      : '읽은 책 기록에 접근할 수 없어요. 브라우저 저장 권한을 확인해 주세요.' });
+    if (!clean()) return;
     if (mirrorFailed) setState({ phase: 'error', msg: '계정 기록을 이 기기에 저장하지 못했어요. 브라우저 저장 공간과 권한을 확인해 주세요.' });
     else setState({ phase: !navigator.onLine ? 'offline' : saveBackup ? 'synced' : 'syncing', msg: '' });
   };
 
   // 계정 기록 + 아직 못 올린 이 기기 변경 → 이 기기 사본
   function apply() {
-    if (!remote) return;
+    if (!remote || !ownsCopy()) return;
     const books: Record<string, Rec> = { ...remote };
-    for (const k of Object.keys(dirty.all())) { const x = R().get(k); if (x) books[k] = x; else delete books[k]; }
-    mirrorFailed = !R().mirror(books);
+    const local = R().stored().books;
+    if (local) for (const k of Object.keys(dirty.all())) { if (local[k]) books[k] = local[k]; else delete books[k]; }
+    mirrorFailed = !local || !R().mirror(books);
     const want: Record<string, Want> = { ...remoteWant };
     for (const k of Object.keys(wdirty.all())) { const x = W().get(k); if (x) want[k] = x; else delete want[k]; }
     W().mirror(want);
   }
 
   async function flush() {
-    if (!user || !ref || firstLogin) return;
+    if (!ref || firstLogin || !ownsCopy()) return;
     if (flushing) { again = true; return; }
+    const target = ref;
     flushing = true;
     try {
       do {
         again = false;
-        const sent = dirty.all(), keys = Object.keys(sent), wsent = wdirty.all(), wkeys = Object.keys(wsent);
+        // 읽을 수 없는 사본은 명시적인 삭제와 다르다. 첫 서버 응답 전 재전송도 보류한다.
+        const local = R().stored().books;
+        const sent = local ? dirty.all() : {}, keys = Object.keys(sent), wsent = wdirty.all(), wkeys = Object.keys(wsent);
         if (!keys.length && !wkeys.length) break;
         setState({ phase: navigator.onLine ? 'syncing' : 'offline' });
         const books: Record<string, unknown> = {}, want: Record<string, unknown> = {};
-        for (const k of keys) books[k] = accountBook(R().get(k));
+        if (local) for (const k of keys) books[k] = accountBook(local[k]);
         for (const k of wkeys) want[k] = W().get(k) ?? deleteField();
         // 바뀐 쪽만 보낸다. merge 에서 빈 맵({})을 보내면 그 칸이 통째로 비워진다
-        await setDoc(ref, { ...(keys.length ? { books } : {}), ...(wkeys.length ? { want } : {}), upd: serverTimestamp() }, { merge: true });
-        dirty.clear(sent); wdirty.clear(wsent);
+        if (!ownsCopy() || ref !== target) break;
+        await setDoc(target, { ...(keys.length ? { books } : {}), ...(wkeys.length ? { want } : {}), upd: serverTimestamp() }, { merge: true });
+        if (!ownsCopy() || ref !== target) break; // 새 계정의 같은 ISBN·횟수는 이 쓰기의 응답이 아니다.
+        if (keys.length) dirty.clear(sent);
+        if (wkeys.length) wdirty.clear(wsent);
       } while (again);
     } catch (e) {
       setState({ phase: 'error', msg: errMsg(e) });
@@ -85,18 +122,18 @@ export function start(cfg: object) {
       return;
     }
     flushing = false;
-    idle();
+    if (again && ref !== target) flush(); else idle();
   }
 
   function watch() {
-    if (!user || !ref) return;
+    if (retryMarker() || !user || !ref || !ownsCopy()) return;
     const session = ++generation, target = ref, uid = user.uid;
     unsub?.();
     saveBackup = null;
-    setState({ user: who(user), phase: navigator.onLine ? 'syncing' : 'offline', msg: '' });
+    setState({ user: who(user), ownerConflict: false, phase: navigator.onLine ? 'syncing' : 'offline', msg: '' });
     // 내용이 같은 캐시 → 서버 전환도 받아야 한다. 이전 계정·연결의 늦은 응답은 버린다.
     unsub = onSnapshot(target, { includeMetadataChanges: true }, (snap) => {
-      if (session !== generation) return;
+      if (session !== generation || !ownsCopy()) return;
       saveBackup = null;
       const confirmed = navigator.onLine && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
       // 첫 로그인은 서버 기록을 받기 전까지 이 기기의 기록을 덮거나 올리지 않는다.
@@ -105,11 +142,13 @@ export function start(cfg: object) {
       const rb = (data?.books || {}) as Record<string, Rec>, rw = (data?.want || {}) as Record<string, Want>;
       const merge = firstLogin;
       if (merge) {
-        const up = Object.entries(R().all()).filter(([k, x]) => !rb[k] || (x.at || 0) > (rb[k].at || 0)).map(([k]) => k);
+        const stored = R().stored();
+        if (stored.issue === 'blocked') { idle(); return; }
+        if (!ls.set(K.synced, uid)) { markerFailed(uid, null); return; }
+        const up = Object.entries(stored.books || {}).filter(([k, x]) => !rb[k] || (x.at || 0) > (rb[k].at || 0)).map(([k]) => k);
         dirty.add(up);
         // 빌릴 책: 계정에 없는 것만 올리되, 담은 뒤에 다른 기기에서 이미 읽은 책은 올리지 않는다
         wdirty.add(Object.entries(W().all()).filter(([k, x]) => !rw[k] && !((rb[k]?.at || 0) > (x.at || 0))).map(([k]) => k));
-        ls.set(K.synced, uid);
         firstLogin = false;
       }
       remote = rb;
@@ -120,12 +159,13 @@ export function start(cfg: object) {
         saveBackup = (books, current) => runTransaction(db, async (tx) => {
           const latest = await tx.get(target);
           if (!current() || !snapshotEqual(snap, latest)) return false;
+          if (!Object.keys(books).length) return true; // 파일과 같으면 계정은 그대로 두고 손상된 사본만 복구한다.
           const updates = Object.fromEntries(Object.entries(books).map(([k, b]) => [k, accountBook(b as Rec)]));
           tx.set(target, { books: updates, upd: serverTimestamp() }, { merge: true });
           return true;
         });
       }
-      if (merge) flush(); else idle();
+      if (merge || (readBlocked && !R().stored().issue)) flush(); else idle();
     }, (e) => {
       if (session !== generation) return;
       saveBackup = null;
@@ -134,22 +174,52 @@ export function start(cfg: object) {
     flush();
   }
 
-  onAuthStateChanged(auth, (u) => {
+  function identify(u: User | null) {
+    const previous = user?.uid;
     ++generation;
+    markerRetry = null;
     saveBackup = null;
-    mirrorFailed = false;
+    mirrorFailed = readBlocked = false;
     unsub?.(); unsub = null; remote = null; remoteWant = {}; user = u; ref = null;
-    if (!u) {
-      // 로그인이 풀린 기기: 표시만 지우고 이 기기 기록은 그대로 둔다(다음 로그인 때 다시 합친다)
-      ls.del(K.uid); ls.del(K.synced); dirty.reset(); wdirty.reset();
-      setState({ user: null, phase: 'out', msg: '' });
+    const issue = R().stored().issue;
+    // 소유 표시 자체를 읽지 못했을 때도 다른 계정으로 넘기거나 지우지 않는다.
+    let owner, marker;
+    try { owner = localStorage.getItem(K.synced); marker = localStorage.getItem(K.uid); }
+    catch {
+      readBlocked = true;
+      setState({ user: null, ownerConflict: true, phase: 'error', msg: '브라우저 저장 권한을 확인해 주세요.' });
       return;
     }
-    ls.set(K.uid, u.uid);
+    const marked = marker === 'pending' ? null : marker;
+    if ((u && owner && owner !== u.uid) || (issue && (owner || marked) && (owner || marked) !== u?.uid) ||
+        (!u && previous && ((owner && owner !== previous) || (marked && marked !== previous)))) {
+      setState({ user: null, ownerConflict: true, phase: 'error', msg: '기존 계정으로 로그인해 읽은 책 기록을 확인해 주세요.' });
+      return;
+    }
+    if (!u) {
+      // 로그인이 풀린 기기: 표시만 지우고 이 기기 기록은 그대로 둔다(다음 로그인 때 다시 합친다)
+      ls.del(K.uid); ls.del(K.synced);
+      if (!issue) dirty.reset();
+      wdirty.reset();
+      setState({ user: null, ownerConflict: false, phase: 'out', msg: '' });
+      return;
+    }
+    if (marker !== u.uid && !ls.set(K.uid, u.uid)) { markerFailed(marker, owner); return; }
     ref = doc(db, 'shelves', u.uid);
     firstLogin = ls.get(K.synced) !== u.uid;
     watch();
-  });
+  }
+  onAuthStateChanged(auth, identify);
+  // card.js가 다른 탭의 사본을 화면에 반영하기 전에 소유 표시부터 확인한다.
+  addEventListener('storage', (e) => {
+    if (!user || !ref || markerRetry || ![K.uid, K.synced, 'ageshelf.read', null].includes(e.key)) return;
+    if (!ownsCopy()) {
+      ++generation;
+      unsub?.(); unsub = null;
+      saveBackup = null;
+      setState({ ownerConflict: true, phase: 'checking', msg: '계정을 다시 확인하고 있어요.' });
+    } else if (!unsub) watch();
+  }, true);
   addEventListener('online', watch);
   addEventListener('offline', () => {
     saveBackup = null;
@@ -158,17 +228,33 @@ export function start(cfg: object) {
 
   return {
     flush,
+    get recovery() {
+      // 손상 원문은 바꾸지 않고, 서버가 확인한 책과 비교할 때만 복구를 허용한다.
+      if (!saveBackup || !remote || !ownsCopy() || !navigator.onLine || flushing || Object.keys(wdirty.all()).length ||
+          R().stored().issue !== 'corrupt') return null;
+      return { books: remote, saveBackup };
+    },
+    recovered() { mirrorFailed = false; idle(); },
     // 같은 서버 문서의 알림이 더 오지 않아도 다음 편집·파일 선택 때 사본 저장을 재시도한다.
     retryMirror() {
-      if (!mirrorFailed) return true;
-      if (!saveBackup || !user || !navigator.onLine || !clean() || ls.get(K.uid) !== user.uid) return false;
+      if (retryMarker()) return false;
+      // 권한이 돌아오면 손상된 사본도 비교를 위한 계정 확인은 재개한다.
+      const issue = R().stored().issue;
+      if (readBlocked && navigator.onLine && issue !== 'blocked') {
+        readBlocked = false;
+        if (ref) watch(); else identify(user);
+        return false;
+      }
+      if (user && !ownsCopy()) return false;
+      if (issue === 'corrupt' || !mirrorFailed) return true;
+      if (!saveBackup || !ownsCopy() || !navigator.onLine || !clean()) return false;
       apply();
       idle();
       return !mirrorFailed;
     },
     get saveBackup() {
-      if (mirrorFailed || !saveBackup || !user || !navigator.onLine || !clean() || ls.get(K.uid) !== user.uid ||
-          ls.get(K.synced) !== user.uid || JSON.stringify(remote) !== JSON.stringify(R().all())) return null;
+      if (mirrorFailed || !saveBackup || !ownsCopy() || !navigator.onLine || !clean() ||
+          JSON.stringify(remote) !== JSON.stringify(R().all())) return null;
       return saveBackup;
     },
     signIn() {
@@ -176,7 +262,7 @@ export function start(cfg: object) {
       // 팝업이 기본. 팝업이 막히는 브라우저면 이 창에서 로그인 페이지로 넘어갔다 돌아온다(돌아오면 ageshelf.uid 표시로 다시 불러와 이어 감)
       signInWithPopup(auth, provider).catch((e) => {
         if (e?.code === 'auth/popup-blocked' || e?.code === 'auth/operation-not-supported-in-this-environment') {
-          ls.set(K.uid, 'pending');
+          if (!ls.get(K.uid)) ls.set(K.uid, 'pending');
           signInWithRedirect(auth, provider).catch((e2) => setState({ phase: 'error', msg: errMsg(e2) }));
         } else if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
           setState({ phase: user ? 'error' : 'out', msg: errMsg(e) });
@@ -184,6 +270,7 @@ export function start(cfg: object) {
       });
     },
     async signOut() {
+      if (retryMarker() || !ownsCopy()) return false;
       // 쓰기 중에는 다음 차례에 보낼 책도 아직 기기 사본에서 읽어야 한다.
       // 오프라인 쓰기를 기다리며 멈추지 않고, 저장이 끝난 뒤 다시 로그아웃하도록 한다.
       if (firstLogin || !clean()) {
