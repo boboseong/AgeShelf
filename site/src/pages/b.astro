@@ -387,25 +387,28 @@ const topics: string[] = (meta as any).topics ?? [];
       sync();
       codes = await L.codes(base, b.libs).catch(() => null);
       sync();
-      if (codes?.length) {
-        await loadDirectory();
-        if (!dir) throw new Error('도서관 목록 오류');
-      }
+      if (codes?.length) await loadDirectory();
       renderHoldings(codes, b, dir);
     }
     function renderHoldings(codes, b, dir) {
       const listEl = document.getElementById('holdList');
       if (!codes) throw new Error('도서관 코드 목록 오류');
+      const count = document.getElementById('holdCount');
       if (!codes.length || !window.AgeShelfLib) {
-        document.getElementById('holdCount').textContent = '';
+        count.textContent = '';
         listEl.textContent = '이 책의 소장 도서관 정보가 없습니다.';
         return;
       }
       const set = new Set(codes);
+      count.setAttribute('role', 'status');
+      if (!dir) {
+        count.textContent = `${set.size.toLocaleString()}곳`;
+        listEl.textContent = '도서관 이름과 주소 목록을 불러오지 못했습니다. 새로고침해 주세요.';
+        return;
+      }
       // 기본 순서: 시도 코드순(서울·부산·대구…), 그 안은 이름순
       let libs = dir.libs.filter((l) => set.has(l.code)).sort((a, b) => String(a.region).localeCompare(String(b.region)) || a.name.localeCompare(b.name, 'ko'));
       const query = document.getElementById('holdQuery'); query.hidden = false;
-      const count = document.getElementById('holdCount'); count.setAttribute('role', 'status');
       document.getElementById('holdNote').hidden = false;
       const near = document.getElementById('holdNear'); near.hidden = false;
       let mine = window.AgeShelfLib.get();
