@@ -173,10 +173,31 @@ test('공개 도서관 목록 전체에서 직접 검색·POST·제목 복사형
       continue;
     }
     assert.match(k.href, /^https?:\/\//i, l.code);
+    if (!post && k.direct) {
+      const expected = raw.split('{t}').join(encodeURIComponent('구름빵')).split('{q}').join('9780000000001');
+      assert.equal(k.href, expected, l.code);
+    }
     assert.equal(new URL(k.href).hostname, new URL(/^https?:\/\//i.test(raw) ? raw : 'http://' + raw).hostname, l.code);
     assert.equal(k.direct, post || /\{[tq]\}/.test(l.search), l.code);
     assert.equal(k.post, post ? l.search : undefined, l.code);
   }
+});
+
+test('GET·POST의 반복 자리표시자를 모두 채우고 제목의 특수문자는 원문으로 전달한다', () => {
+  const { lib, document } = setup();
+  const isbn = '9780000000001', title = '구름빵 $& {q} & + / % #';
+  const qs = 't={t}&pair={q}-{t}-{q}-{t}&id={q}';
+  const get = lib.link({ search: 'lib.example.test/search?' + qs }, isbn, '(시리즈) ' + title + ' : 부제');
+  const expected = [['t', title], ['pair', [isbn, title, isbn, title].join('-')], ['id', isbn]];
+  assert.deepEqual([...new URL(get.href).searchParams], expected);
+
+  const fields = [];
+  const form = { style: {}, appendChild: i => fields.push([i.name, i.value]), submit() {}, remove() {} };
+  document.createElement = tag => tag === 'form' ? form : {};
+  document.body = { appendChild() {} };
+  lib.submitPost('POST utf-8 lib.example.test/search ' + qs, isbn, title);
+  assert.equal(form.action, 'http://lib.example.test/search');
+  assert.deepEqual(fields, expected);
 });
 
 test('복사형 주소를 보정하고 잘못된 GET과 POST는 유효한 홈페이지 또는 수동 안내로 돌아간다', () => {

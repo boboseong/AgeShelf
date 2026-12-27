@@ -157,6 +157,10 @@
     const href = absolute ? s : 'http://' + s;
     try { new URL(href); return href; } catch { return ''; }
   }
+  // 제목 속 $&나 {q}는 다시 해석하지 않고 템플릿에 있는 자리표시자만 한 번에 채운다.
+  function libraryQuery(template, isbn, title) {
+    return template.replace(/\{[qt]\}/g, key => key === '{q}' ? isbn : title);
+  }
   const version = window.__dataVersion || '';
   const retryData = new Set();
   const jsonData = async (base, file) => {
@@ -282,7 +286,7 @@
       } else {
         const href = libraryUrl(s);
         if (href && (s.includes('{q}') || s.includes('{t}'))) {
-          return { href: href.replace('{q}', encodeURIComponent(isbn)).replace('{t}', encodeURIComponent(this.shortTitle(title))), direct: true };
+          return { href: libraryQuery(href, encodeURIComponent(isbn), encodeURIComponent(this.shortTitle(title))), direct: true };
         }
         if (href) return { href, direct: false };
       }
@@ -296,7 +300,7 @@
       f.method = 'POST'; f.action = action; f.target = '_blank'; f.acceptCharset = enc || 'utf-8'; f.style.display = 'none';
       for (const [k, v] of new URLSearchParams(qs || '')) {
         const i = document.createElement('input'); i.type = 'hidden'; i.name = k;
-        i.value = v.replace('{t}', t).replace('{q}', isbn); f.appendChild(i);
+        i.value = libraryQuery(v, isbn, t); f.appendChild(i);
       }
       document.body.appendChild(f); f.submit(); f.remove();
     },
