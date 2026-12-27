@@ -429,8 +429,8 @@ const topics: string[] = (meta as any).topics ?? [];
             const cls = mine?.code === l.code ? 'badge mine' : 'badge';
             const title = esc(l.addr) + (l.hours ? ' · ' + esc(l.hours) : '');
             const dist = withDist && l.d != null ? ` · ${l.d.toFixed(1)}km` : '';
-            if (!k.href) return `<span class="${cls}" title="${title}">${esc(l.name)}${dist} (검색 주소 없음)</span>`;
-            return `<a class="${cls}" href="${esc(k.href)}" target="_blank" rel="noopener" data-copy="${k.direct ? '' : '1'}" ${k.post ? `data-post="${esc(k.post)}"` : ''} title="${title}${k.direct ? ' · 이 책 검색 결과로 이동' : ' · 제목을 복사하고 도서관 페이지를 엽니다'}">${esc(l.name)}${k.direct ? ' <span style="opacity:.6">↗</span>' : ''}${dist}</a>`;
+            if (!k.href) return `<span class="${cls}" data-code="${esc(l.code)}" title="${title}">${esc(l.name)}${dist} (검색 주소 없음)</span>`;
+            return `<a class="${cls}" data-code="${esc(l.code)}" href="${esc(k.href)}" target="_blank" rel="noopener" data-copy="${k.direct ? '' : '1'}" ${k.post ? `data-post="${esc(k.post)}"` : ''} title="${title}${k.direct ? ' · 이 책 검색 결과로 이동' : ' · 제목을 복사하고 도서관 페이지를 엽니다'}">${esc(l.name)}${k.direct ? ' <span style="opacity:.6">↗</span>' : ''}${dist}</a>`;
           }).join('')}</div></details>`).join('');
       };
       listEl.addEventListener('click', (e) => {
@@ -448,7 +448,8 @@ const topics: string[] = (meta as any).topics ?? [];
         const current = window.AgeShelfLib.get();
         if (mine?.code === current?.code) return;
         mine = current;
-        draw(libs, near.classList.contains('on'));
+        // 지역을 다시 그리면 사용자가 펼친 상태와 링크 초점이 사라진다.
+        listEl.querySelectorAll('[data-code]').forEach(badge => badge.classList.toggle('mine', badge.dataset.code === mine?.code));
       });
       query.addEventListener('input', () => draw(libs, near.classList.contains('on')));
       query.addEventListener('keydown', e => {

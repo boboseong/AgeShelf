@@ -25,7 +25,11 @@ async function showBook(codes, { selected = saved, directoryFails = false } = {}
     if (directoryFails) throw Error('목록 조회 실패');
     return { ok: true, json: async () => ({
       fields: ['code', 'name', 'region', 'search'],
-      libs: [[saved.code, saved.name, '11', 'https://example.test/search?q={q}']],
+      libs: [
+        [saved.code, saved.name, '11', 'https://example.test/search?q={q}'],
+        ['211001', '바다 도서관', '21', 'https://example.test/sea'],
+        ['221001', '산 도서관', '22', '-'],
+      ],
     }) };
   };
   runInNewContext(card, { window, document, localStorage, fetch, URL, URLSearchParams });
@@ -33,7 +37,11 @@ async function showBook(codes, { selected = saved, directoryFails = false } = {}
   const b = { isbn13: '9780000000001', title: '구름빵', libs: codes };
   await runInNewContext(holdings + request, { window, document, root, b, base: '', esc: String, regionNames: {}, location: {} });
   await new Promise(resolve => setImmediate(resolve)); // 빈 목록·코드 실패 때 별도로 조회하는 검색 주소
-  return nodes;
+  const changeLibrary = (next, type = 'storage') => {
+    selected = next;
+    window.dispatchEvent(Object.assign(new Event(type), { key: 'ageshelf.lib', persisted: true }));
+  };
+  return { ...nodes, document, changeLibrary };
 }
 
 test('도서관 목록만 실패하면 소장 판정과 도서관 수, 정보나루·수동 검색 안내를 유지한다', async () => {
@@ -68,4 +76,50 @@ test('두 조회가 모두 성공하면 소장 목록과 표지의 도서관 검
   assert.match(view.holdList.innerHTML, /우리 도서관/);
   assert.equal(view.button.hidden, false);
   assert.equal(view.naru.hidden, true);
+});
+
+test('다른 탭에서 도서관을 바꾸거나 해제해도 지역과 초점은 유지하고 링크·일반 배지의 강조만 바꾼다', async () => {
+  const { holdList, holdQuery, holdNear, document, changeLibrary } = await showBook([saved.code, '211001', '221001']);
+  holdNear.classList = { contains: () => false };
+  let groups;
+  // innerHTML을 교체할 때마다 기존 details와 링크가 사라지고 초점을 잃는다.
+  function replace(html) {
+    document.activeElement = null;
+    groups = Array.from(html.matchAll(/<details([^>]*)>([\s\S]*?)<\/details>/g), ([, attrs, body]) => {
+      const [, tag, classes, code] = body.match(/<(a|span) class="(badge(?: mine)?)"(?: data-code="([^"]+)")?/);
+      const badge = { tag, dataset: { code }, mine: classes.includes('mine') };
+      badge.classList = { toggle(name, on) { badge[name] = on; } };
+      return { open: attrs.includes(' open'), badge };
+    });
+  }
+  replace(holdList.innerHTML);
+  Object.defineProperty(holdList, 'innerHTML', { set: replace });
+  holdList.querySelectorAll = selector => selector === '[data-code]' ? groups.map(g => g.badge) : [];
+  const opened = () => groups.map(g => g.open);
+  const marked = () => groups.filter(g => g.badge.mine).map(g => g.badge.dataset.code);
+  assert.deepEqual(opened(), [true, false, false]);
+  assert.deepEqual(marked(), [saved.code]);
+  groups[0].open = false; // 자동으로 열린 내 지역은 접고 다른 지역을 직접 펼친다.
+  groups[1].open = true;
+  const link = document.activeElement = groups[1].badge;
+  assert.equal(link.tag, 'a');
+  assert.equal(groups[2].badge.tag, 'span');
+  for (const next of [{ code: '221001' }, { code: '211001' }, null]) {
+    changeLibrary(next, next ? 'storage' : 'pageshow');
+    assert.deepEqual(opened(), [false, true, false]);
+    assert.equal(document.activeElement, link);
+    assert.deepEqual(marked(), next ? [next.code] : []);
+  }
+  // 검색 밖에 있는 도서관을 선택해도 결과는 바뀌지 않고 다음 검색에는 새 선택이 반영된다.
+  holdQuery.value = '바다';
+  holdQuery.dispatchEvent(new Event('input'));
+  const filtered = document.activeElement = groups[0].badge;
+  changeLibrary({ code: '221001' });
+  assert.deepEqual(opened(), [true]);
+  assert.deepEqual(marked(), []);
+  assert.equal(document.activeElement, filtered);
+  holdQuery.value = '도서관';
+  holdQuery.dispatchEvent(new Event('input'));
+  assert.deepEqual(opened(), [true, true, true]);
+  assert.deepEqual(marked(), ['221001']);
 });
