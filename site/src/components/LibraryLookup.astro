@@ -4,9 +4,9 @@ const { id } = Astro.props;
 const regionNames = (meta as any).region_names ?? {};
 ---
 <span class="lookup">
-  <input id={id} type="search" role="combobox" aria-label="전국 도서관 이름·시군구·동네 검색"
+  <input id={id} type="search" role="combobox" aria-label="전국 도서관명·시군구·도로명 주소"
     aria-expanded="false" aria-autocomplete="list" aria-controls={id + 'Results'} autocomplete="off"
-    placeholder="전국 도서관 이름·시군구·동네 검색" />
+    placeholder="전국 도서관명·시군구·도로명 주소" />
   <span role="status" class="message"></span>
   <span id={id + 'Results'} role="listbox" aria-label="도서관 검색 결과" hidden></span>
 </span>

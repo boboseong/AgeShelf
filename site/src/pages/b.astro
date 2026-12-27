@@ -243,7 +243,7 @@ const topics: string[] = (meta as any).topics ?? [];
         <div class="bd-hhead"><h3>소장 도서관 <span id="holdCount" class="sub"></span></h3><button class="chip" id="holdNear" type="button" title="내 위치에서 가까운 도서관부터" hidden>가까운 순</button></div>
         <p class="hold-guide" id="holdCoverage">${esc(coverage)}</p>
         <p class="hold-guide" id="holdManual">도서관 홈페이지에서 제목 <b>${esc(window.AgeShelfLib.shortTitle(b.title))}</b> 또는 ISBN <b>${esc(b.isbn13)}</b>로 검색해 현재 소장·대출 가능 여부를 확인해 주세요.</p>
-        <input type="search" id="holdQuery" aria-label="소장 도서관 이름·시군구·동네 검색" aria-controls="holdList" autocomplete="off" placeholder="소장 도서관 이름·시군구·동네 검색" hidden />
+        <input type="search" id="holdQuery" aria-label="소장 도서관명·시군구·도로명 주소" aria-controls="holdList" autocomplete="off" placeholder="소장 도서관명·시군구·도로명 주소" hidden />
         <div id="holdList"><p class="bd-note" style="margin:0">불러오는 중…</p></div>
         <p class="bd-note" id="holdNote" hidden>↗는 이 책의 검색 결과를 엽니다. 그 밖의 링크는 제목을 복사하고 도서관 페이지를 엽니다.</p>
       </section>
