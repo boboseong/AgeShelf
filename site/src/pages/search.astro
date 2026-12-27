@@ -45,6 +45,7 @@ const nBooks: number = searchMeta.n;
   </details>
   <LibraryStatus />
   <p class="sub" id="count" role="status">불러오는 중…</p>
+  <a class="sub" id="sharedBook" hidden></a>
   <div id="out" class="grid"></div>
   <div id="kwHead" class="kwhead" hidden></div>
   <div id="kwOut" class="grid"></div>
@@ -56,6 +57,7 @@ const nBooks: number = searchMeta.n;
     .sbox label input { width:18px; height:18px; margin:0; accent-color:var(--accent2); }
     #count { margin-bottom:12px; }
     #count:empty { display:none; }
+    #sharedBook { display:block; padding:12px 0; color:var(--accent2); text-decoration:underline; }
     .kwhead { margin:24px 0 12px; font-size:15px; font-weight:600; }
     #out:empty + .kwhead { margin-top:0; }
     .kwhead small { display:block; font-weight:400; color:var(--muted); font-size:13px; }
@@ -65,6 +67,8 @@ const nBooks: number = searchMeta.n;
   <script is:inline define:vars={{ profAges, base, kdc1Names, flagTags, forms, topics, nBooks }}>
     const $ = (s) => document.querySelector(s);
     const PAGE = 60;
+    const SHARED_LIMIT = PAGE * 20;  // 공유 주소가 명시한 shown도 수만 권을 그리지 않도록 제한한다.
+    const AUTO_LIMIT = PAGE * 10;    // 수신 기기에서 순번이 밀렸을 때 자동으로 찾아 펼치는 범위
     const norm = (s) => (s || '').toLowerCase().replace(/\s+/g, '');
     const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const v = window.__dataVersion || '';
@@ -93,6 +97,7 @@ const nBooks: number = searchMeta.n;
       const isbn = new URLSearchParams(location.hash.slice(1)).get('isbn');
       const saved = history.state?.search;
       const local = saved?.url === location.pathname + location.search + location.hash;
+      if (!local) limit = Math.min(limit, SHARED_LIMIT);  // 직접 펼친 뒤 돌아온 목록은 그대로 복원한다.
       $('#filters').open = local && !!saved.open;
       place = local ? saved.place : isbn && /^[0-9Xx -]{1,20}$/.test(isbn) ? { isbn } : null;
       restoring = !!place;
@@ -118,6 +123,7 @@ const nBooks: number = searchMeta.n;
     function resetRange() {
       clearTimeout(positionTimer);
       releaseCard();
+      $('#sharedBook').hidden = true;
       place = null; restoring = false; limit = PAGE;
     }
     function changed() {
@@ -148,9 +154,32 @@ const nBooks: number = searchMeta.n;
       aligned.y = scrollY;
     }
     function restorePosition() {
-      if (!restoring || !T || (libOnly && !libSet)) return;
+      if (!restoring || !T || (libOnly && !libSet) || drawFrame) return;
       const card = place.isbn && $(`a.card[data-isbn="${CSS.escape(place.isbn)}"]`);
-      if (drawFrame || (!card && place.isbn && kwQuery && !kwRows)) return;
+      if (!card && place.isbn) {
+        // 소장 조건이 다른 기기에서는 같은 책이 뒤로 밀릴 수 있다. 내용 결과는 제목 결과 뒤에 이어진다.
+        const matches = b => b.isbn === place.isbn;
+        const i = hits.findIndex(matches);
+        if (i < 0 && kwQuery && !kwRows) return;
+        const k = i < 0 ? kwHits.findIndex(matches) : -1;
+        if (i >= 0 || k >= 0) {
+          const rank = (i >= 0 ? i : hits.length + k) + 1;
+          if (rank > limit && rank <= AUTO_LIMIT) {
+            limit = Math.ceil(rank / PAGE) * PAGE;
+            drawFrame = requestAnimationFrame(renderMore);
+            syncMore();
+          } else {
+            // 먼 책은 주소의 ISBN을 유지하고 목록 대신 상세로 바로 연결한다.
+            const book = i >= 0 ? hits[i] : kwHits[k];
+            const link = $('#sharedBook');
+            link.href = `${base}/b/?isbn=${encodeURIComponent(book.isbn)}`;
+            link.textContent = `공유받은 책 바로 보기 · ${book.title} (검색 결과 ${rank.toLocaleString()}번째)`;
+            link.hidden = false;
+          }
+          return;
+        }
+      }
+      $('#sharedBook').hidden = true;
       restoring = false;
       if (card) {
         const top = Number.isFinite(place.top) && place.top < innerHeight ? place.top : $('header').getBoundingClientRect().bottom + 8;
