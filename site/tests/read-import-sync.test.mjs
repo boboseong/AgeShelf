@@ -8,6 +8,7 @@ import ts from 'typescript';
 
 const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
 const card = await read('public/js/card.js');
+const dialog = (await read('src/components/ReadImport.astro')).match(/<script is:inline>([\s\S]*?)<\/script>/)[1];
 const modules = {};
 for (const name of ['sync', 'firebase-sync']) {
   const source = await read('src/lib/' + name + '.ts');
@@ -93,8 +94,80 @@ async function setup({ uid = 'one', first = false, local = {}, books = {} } = {}
   await window.AgeShelfAuth.prepare();
   s.state = () => window.AgeShelfAuth.state;
   s.signOut = () => window.AgeShelfAuth.signOut();
+  s.dialog = () => {
+    // 실제 미리보기 스크립트가 쓰는 요소와 파일 선택 이벤트만 흉내 낸다.
+    class Element extends EventTarget {
+      open = false;
+      children = [];
+      querySelector(k) { return this[k] ??= new Element(); }
+      querySelectorAll(k) { return k === 'span' ? [{}, {}] : this.children.map(row => row.input).filter(box => box.checked); }
+      appendChild(el) { this.children.push(el); }
+      replaceChildren() { this.children = []; }
+      showModal() { this.open = true; }
+      close() { this.open = false; this.dispatchEvent(new Event('close')); }
+    }
+    const root = new Element(), $ = id => root.querySelector(id);
+    document.getElementById = $;
+    document.createElement = () => new Element();
+    $('shCompareRow').content = { cloneNode: () => new Element() };
+    window.AgeShelfReadToast = message => { s.message = message; };
+    runInContext(dialog, context);
+    s.select = async () => {
+      $('shFile').files = [{ text: async () => backup }];
+      $('shFile').dispatchEvent(new Event('change'));
+      await new Promise(setImmediate);
+    };
+    s.notify = () => deps['./sync'].setState({ loaded: true });
+    s.storage = key => window.dispatchEvent(Object.assign(new Event('storage'), { key }));
+    return $;
+  };
   return s;
 }
+
+test('미리보기는 로그인 확인과 동기화를 구분하고, 같은 인증 알림에는 비교와 선택을 유지한다', async () => {
+  const s = await setup({ books: { [A]: latest } }), $ = s.dialog();
+  await s.select();
+  assert.match(s.message, /로그인.*확인/);
+  await s.auth();
+  await s.select();
+  assert.match(s.message, /동기화/);
+  assert.equal($('shPreview').open, false);
+  s.emit();
+  await s.select();
+  assert.match($('shSyncNote').textContent, /로그인한 계정/);
+  $('shConflicts').children[0].input.checked = true;
+  $('shConflicts').dispatchEvent(new Event('change'));
+  s.notify();
+  assert.equal($('shPreview').open, true);
+  assert.equal($('shConflicts').children[0].input.checked, true);
+  assert.equal($('shApply').textContent, '2권 적용');
+  s.network(false);
+  assert.equal($('shPreview').open, false);
+  assert.equal($('shApply').disabled, true);
+  assert.match(s.message, /인터넷/);
+  assert.deepEqual(s.writes, []);
+});
+
+test('오프라인 익명은 기기 저장을 안내하고 다른 탭 계정 변경·로그인·로그아웃·재동기화는 미리보기를 닫는다', async () => {
+  for (const change of ['storage', 'signIn', 'signOut', 'switch', 'sync']) {
+    const local = change === 'storage' || change === 'signIn';
+    const s = await setup({ uid: local ? null : 'one' }), $ = s.dialog();
+    await s.auth();
+    if (local) s.network(false); else s.emit();
+    await s.select();
+    assert.equal($('shPreview').open, true);
+    if (local) assert.match($('shSyncNote').textContent, /이 기기에만/);
+    if (change === 'storage') {
+      s.data.set('ageshelf.uid', 'two');
+      s.storage('ageshelf.uid');
+    } else if (change === 'sync') s.emit({ fromCache: true });
+    else await s.auth(change === 'signOut' ? null : 'two');
+    assert.equal($('shPreview').open, false);
+    assert.equal($('shApply').disabled, true);
+    assert.equal($('shSyncNote').textContent, '');
+    assert.deepEqual(s.writes, []);
+  }
+});
 
 test('로그인 확인 중·첫 응답 전·캐시·미승인 쓰기에는 가져올 수 없고 서버 응답 뒤에만 비교한다', async () => {
   const s = await setup({ books: { [A]: latest } });

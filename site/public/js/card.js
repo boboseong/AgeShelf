@@ -431,10 +431,13 @@
     }
     return { added, conflicts, review, same, skipped, before, saveBackup, uid: localStorage.getItem('ageshelf.uid') };
   }
-  function applyImport(plan, selected, dates = new Map()) {
-    // 미리보기 중 다른 탭·계정에서 바뀐 기록까지 덮어쓰지 않는다.
-    const current = () => importTarget() === plan.saveBackup && localStorage.getItem('ageshelf.uid') === plan.uid &&
+  // 미리보기 안내와 실제 저장에 같은 계정·기록 검사를 쓴다.
+  function importCurrent(plan) {
+    return importTarget() === plan.saveBackup && localStorage.getItem('ageshelf.uid') === plan.uid &&
       JSON.stringify(storedReadBooks()) === plan.before && JSON.stringify(readBooks()) === plan.before;
+  }
+  function applyImport(plan, selected, dates = new Map()) {
+    const current = () => importCurrent(plan);
     try {
       if (!plan || !current()) return -1;
     } catch { return -2; }
@@ -526,6 +529,7 @@
     clearAccount() { return readSave(undefined, null) || readSave(undefined, {}); },
     exportText() { return JSON.stringify({ app: 'AgeShelf', kind: 'read', v: 1, exported: new Date().toISOString(), books: readBooks() }, null, 1); },
     canImport() { return retryMirror() && importTarget() !== false; },
+    importCurrent,
     previewImport, // false면 계정 기록 확인 필요, null이면 잘못된 파일
     applyImport,   // 계정은 비동기. -1 재확인, -2 기기 저장 실패, -3 계정 저장 결과 미확인, -4 계정에만 저장, -5 독서일 확인
   };

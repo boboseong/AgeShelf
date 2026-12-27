@@ -40,9 +40,26 @@
     const review = $('shReviewRows'), dateFields = new Map();
     const checked = () => [...conflicts.querySelectorAll('input:checked'), ...review.querySelectorAll('input:checked')];
     let plan, applying = false;
-    const syncWarning = () => window.AgeShelfAuth?.state.msg || (navigator.onLine
-      ? '계정의 최신 기록을 확인한 뒤에 불러올 수 있어요. 잠시 후 다시 시도해 주세요.'
-      : '계정 기록을 확인하려면 인터넷에 연결한 뒤 다시 시도해 주세요.');
+    function syncWarning() {
+      const state = window.AgeShelfAuth?.state;
+      if (!navigator.onLine || state?.phase === 'offline') return '계정 기록을 확인하려면 인터넷에 연결한 뒤 다시 시도해 주세요.';
+      if (!state || state.phase === 'checking') return '로그인을 확인하고 있어요. 확인이 끝나면 파일을 다시 선택해 주세요.';
+      return state.msg || '계정의 최신 기록을 동기화하고 있어요. 잠시 후 파일을 다시 선택해 주세요.';
+    }
+    function checkPreview() {
+      if (!plan || !dialog.open || applying) return;
+      let message = '계정이나 기록이 바뀌어 미리보기를 닫았어요. 파일을 다시 선택해 주세요.';
+      try {
+        if (R.importCurrent(plan)) return;
+        const phase = window.AgeShelfAuth?.state.phase;
+        if (phase === 'checking' || (plan.uid && localStorage.getItem('ageshelf.uid') === plan.uid &&
+            (!navigator.onLine || ['syncing', 'offline', 'error'].includes(phase)))) message = syncWarning();
+      } catch { message = '브라우저 저장 권한을 확인하고 파일을 다시 선택해 주세요.'; }
+      $('shApply').disabled = true;
+      $('shSyncNote').textContent = '';
+      dialog.close();
+      window.AgeShelfReadToast(message);
+    }
     function describe(record) {
       if (!record) return '서재에 없는 책';
       const date = new Date(record.at);
@@ -59,7 +76,9 @@
       plan = R.previewImport(text);
       if (plan === false) return window.AgeShelfReadToast(syncWarning());
       if (!plan) return window.AgeShelfReadToast('아이의 서재 기록 파일이 아니에요');
-      $('shSyncNote').textContent = window.AgeShelfAuth?.state.user ? '로그인한 계정에도 반영돼요.' : '계정에 복원하려면 먼저 로그인해 주세요.';
+      $('shSyncNote').textContent = plan.saveBackup
+        ? '이 기기와 로그인한 계정에 저장해요.'
+        : '이 기기에만 저장해요. 계정에 복원하려면 먼저 로그인해 주세요.';
       $('shSummary').textContent = `추가 ${plan.added.length}권 · 다른 기록 ${plan.conflicts.length}권 · 동일 ${plan.same}권`
         + (plan.review.length ? ` · 시각 확인 ${plan.review.length}권` : '')
         + (plan.skipped ? ` · 잘못된 기록 ${plan.skipped}건 제외` : '');
@@ -116,6 +135,12 @@
     });
     conflicts.addEventListener('change', updateCount);
     review.addEventListener('change', updateCount);
+    document.addEventListener('ageshelf:auth', checkPreview);
+    document.addEventListener('ageshelf:read', checkPreview);
+    window.addEventListener('offline', checkPreview);
+    window.addEventListener('storage', e => {
+      if (e.key === null || e.key === 'ageshelf.uid' || e.key?.startsWith('ageshelf.sync.')) checkPreview();
+    });
     $('shCancel').addEventListener('click', () => dialog.close());
     dialog.addEventListener('cancel', e => { if (applying) e.preventDefault(); });
     dialog.addEventListener('close', () => {
