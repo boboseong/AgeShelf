@@ -69,6 +69,90 @@ async function search(url, held, saved, index = title, setup) {
   return { ctx, node, cards, draw, location, keywords: () => timer() };
 }
 
+const tagged = { ...title, tags: { '거미': 0, '거미줄': 0 }, x: [1, 1] };
+const part = { '거미': [[0, 30, 4, 0], [1, 60, 19, 1], [2, 80, 10, 1]], '거미줄': [[3, 88, 5, 1]] };
+function withTags(ctx) {
+  const fetch = ctx.fetch;
+  ctx.fetch = async (url, opts) => url.includes('tags/0.json')
+    ? { ok: true, json: async () => part } : fetch(url, opts);
+}
+
+test('태그 검색은 가중치순으로 열리고 추가 태그·정렬·그림책·해제·공유 주소가 연동된다', async () => {
+  const { node, cards, location } = await search('/search/?tag=거미', null, null, tagged, withTags);
+  const order = () => cards().map(b => b.dataset.isbn);
+  assert.deepEqual(order(), [ids[2], ids[1], ids[0]]);
+  assert.equal(node('#tagBar').hidden, false);
+  assert.equal(node('#tagName').textContent, '#거미');
+  assert.match(node('#count').textContent, /대표 2권 · 추가 1권/);
+  node('#tagSort').value = 'raw';
+  node('#tagSort').dispatchEvent(new Event('change'));
+  assert.deepEqual(order(), [ids[1], ids[2], ids[0]]);
+  node('#tagSort').value = 'loans';
+  node('#tagSort').dispatchEvent(new Event('change'));
+  assert.deepEqual(order(), ids.slice(0, 3));
+  node('#includeExtra').checked = false;
+  node('#includeExtra').dispatchEvent(new Event('change'));
+  assert.deepEqual(order(), [ids[1], ids[2]]);
+  node('#picOnly').checked = true;
+  node('#picOnly').dispatchEvent(new Event('change'));
+  assert.deepEqual(order(), [ids[1]]);
+  assert.equal(decodeURIComponent(location.search), '?tag=거미&extra=0&sort=loans&pic=1');
+  const shared = await search(location.href, null, null, tagged, withTags);
+  assert.deepEqual(shared.cards().map(b => b.dataset.isbn), order());
+  node('#q').value = '다른 책';
+  node('#q').dispatchEvent(new Event('input'));
+  assert.equal(order().length, 0);
+  node('#tagOff').dispatchEvent(new Event('click'));
+  assert.equal(node('#tagBar').hidden, true);
+  assert.equal(location.searchParams.get('q'), '다른 책');
+  assert.equal(location.searchParams.has('tag'), false);
+});
+
+test('제목 검색과 원문 검색에서 이미 찾은 책은 중복하지 않고 정확한 태그를 먼저 보여 준다', async () => {
+  const index = { ...tagged, t: ['거미', ...title.t.slice(1)] };
+  const result = await search('/search/?q=거미', null, null, index, ctx => {
+    withTags(ctx);
+    const fetch = ctx.fetch;
+    ctx.fetch = async (url, opts) => url.includes('kw.json')
+      ? { ok: true, json: async () => ({ r: [0, 1, 2], kw: ['거미', '거미', '거미'] }) } : fetch(url, opts);
+  });
+  await result.keywords();
+  assert.deepEqual(result.cards().map(b => b.dataset.isbn), [ids[0], ids[2], ids[1], ids[3]]);
+  assert.equal(result.node('#tagSuggestions').hidden, false);
+});
+
+test('태그의 소장 조건과 공유 ISBN을 유지하고 늦게 도착한 다른 조회를 무시한다', async () => {
+  const held = new Set([ids[0], ids[2]]);
+  const target = await search('/search/?tag=거미#isbn=' + ids[0], held, null, tagged, withTags);
+  assert.deepEqual(target.cards().map(b => b.dataset.isbn), [ids[2], ids[0]]);
+  assert.equal(target.ctx.scrollY, 200 - 58);
+  const pending = Promise.withResolvers();
+  const view = await search('/search/?tag=거미', null, null, tagged, ctx => {
+    const fetch = ctx.fetch;
+    ctx.fetch = (url, opts) => url.includes('tags/') ? pending.promise : fetch(url, opts);
+  });
+  view.node('#tagOff').dispatchEvent(new Event('click'));
+  pending.resolve({ ok: true, json: async () => part });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(view.cards().length, 0);
+  assert.equal(view.node('#count').textContent, '');
+});
+
+test('태그 조각이 실패하면 다른 책을 보여 주지 않고 같은 조건으로 재시도한다', async () => {
+  let attempt = 0;
+  const view = await search('/search/?tag=거미&extra=0', null, null, tagged, ctx => {
+    ctx.console = { error() {} };
+    withTags(ctx);
+    const fetch = ctx.fetch;
+    ctx.fetch = async (url, options) => url.includes('tags/') && attempt++ === 0 ? { ok: false, status: 502 } : fetch(url, options);
+  });
+  assert.equal(view.cards().length, 0);
+  assert.match(view.node('#count').textContent, /불러오지 못했습니다/);
+  view.node('#count').button.dispatchEvent(new Event('click'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(view.cards().map(b => b.dataset.isbn), [ids[2], ids[1]]);
+});
+
 test('소장 111번째 책이 전체 222번째로 밀려도 공유 주소로 프레임을 나눠 해당 책까지 복원한다', async () => {
   const held = new Set(ids.filter((_, i) => i % 2));
   const sender = await search(link(222), held);

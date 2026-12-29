@@ -44,8 +44,17 @@ const topics: string[] = (meta as any).topics ?? [];
     #myLibStatus small { display:block; font-size:13px; color:var(--muted); }
     #myLibSearch { min-height:36px; max-width:100%; text-align:left; font-size:14px; color:#2c5b4c; overflow-wrap:anywhere; }
     .bd-cover [data-act="lib"]:not([data-held]) { display:none; }
-    .bd-head:has(.bd-intro) { grid-template-rows:auto 1fr auto; grid-template-areas:"cover info" "cover sum" "cover intro"; }
-    .bd-intro { grid-area:intro; min-width:0; margin-top:4px; border-top:1px solid var(--line); padding-top:12px; }
+    .bd-head:has(.bd-notes) { grid-template-rows:auto 1fr auto; grid-template-areas:"cover info" "cover sum" "cover intro"; }
+    .bd-notes { grid-area:intro; min-width:0; margin-top:4px; border-top:1px solid var(--line); padding-top:12px; }
+    .bd-intro + .bd-tags { margin-top:12px; }
+    .bd-tags, .bd-tags .extra-tags { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+    .bd-tags .extra-tags { flex-basis:100%; }
+    .bd-tags a, .bd-tags button { display:inline-flex; align-items:center; min-height:34px; padding:5px 11px; border-radius:18px; font:inherit; font-size:14px; }
+    .bd-tags a { color:#285e4f; background:#edf5f0; }
+    .bd-tags a:hover { background:#dcece3; text-decoration:underline; text-underline-offset:3px; }
+    .bd-tags button { color:#326b5a; background:white; border:1px solid var(--line); cursor:pointer; }
+    .bd-tags button:hover { border-color:currentColor; }
+    .bd-tags .extra-tags a { background:var(--bg); color:#595349; }
     .bd-intro-title { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; }
     .bd-intro-title a { color:var(--accent2); font-size:13px; padding:3px 0; }
     .bd-intro-title a:hover, .bd-intro button:hover { text-decoration:underline; text-underline-offset:3px; }
@@ -116,7 +125,7 @@ const topics: string[] = (meta as any).topics ?? [];
     @media (max-width:560px) {
       .bd-card { padding:14px 12px; }
       .bd-head { grid-template-columns:84px minmax(0,1fr); grid-template-areas:"cover info" "sum sum"; column-gap:12px; }
-      .bd-head:has(.bd-intro) { grid-template-areas:"cover info" "cover sum" "intro intro"; }
+      .bd-head:has(.bd-notes) { grid-template-areas:"cover info" "cover sum" "intro intro"; }
       .bd-cover .cover { width:84px; height:116px; }
       .bd-info h1 { font-size:19px; }
       .bd-sum p { font-size:15px; }
@@ -152,6 +161,17 @@ const topics: string[] = (meta as any).topics ?? [];
       (b.topics || []).filter((t) => topics.includes(t)).slice(0, 2).forEach((t) => out.push(`<a class="badge tag topic" href="${base}/age/${tagAge}/?topic=${topics.indexOf(t)}">${esc(t)}</a>`));
       (b.flags || []).filter((t) => flagTags.includes(t)).slice(0, 2).forEach((t) => out.push(`<a class="badge tag flag" href="${base}/age/${tagAge}/?flag=${flagTags.indexOf(t)}">${esc(t)}</a>`));
       return out.slice(0, 5).join('');
+    }
+
+    function bookTags(b) {
+      if (!b.tags?.length) return '';
+      const link = (t) => `<a href="${base}/search/?tag=${encodeURIComponent(t)}">#${esc(t)}</a>`;
+      const more = b.extraTags || [];
+      return `<nav class="bd-tags" aria-label="이 책의 태그">
+        ${b.tags.map(link).join('')}
+        ${more.length ? `<button type="button" id="moreTags" aria-expanded="false" aria-controls="extraTags">태그 ${more.length}개 더 보기</button>
+          <div class="extra-tags" id="extraTags" hidden>${more.map(link).join('')}</div>` : ''}
+      </nav>`;
     }
 
     function renderIntro(b) {
@@ -226,12 +246,15 @@ const topics: string[] = (meta as any).topics ?? [];
           <p id="myLibStatus" role="status" hidden></p>
           <button type="button" class="linkbtn" id="myLibSearch" hidden></button>
         </div>
-        ${b.description ? `<section class="bd-intro" id="intro" aria-labelledby="introTitle">
+        ${b.description || b.tags?.length ? `<div class="bd-notes">
+          ${b.description ? `<section class="bd-intro" id="intro" aria-labelledby="introTitle">
             <div class="bd-intro-title"><h3 id="introTitle">책 소개</h3>
               ${b.detail ? `<a href="${esc(b.detail)}" target="_blank" rel="noopener" aria-label="도서관 정보나루에서 책 상세 보기 (새 창)">도서관 정보나루 ↗</a>` : ''}
             </div>
             <p id="introText"></p>
-        </section>` : ''}
+          </section>` : ''}
+          ${bookTags(b)}
+        </div>` : ''}
       </section>
       <section class="bd-card bd-read" id="readBox"></section>
       <section class="bd-card bd-prof">
@@ -255,6 +278,12 @@ const topics: string[] = (meta as any).topics ?? [];
       </section>
       <p class="bd-foot">ISBN ${esc(b.isbn13)}${b.detail && !b.description ? ` · <a href="${esc(b.detail)}" target="_blank" rel="noopener">정보나루 도서 상세 ↗</a>` : ''} · <a href="${base}/about#terms">계산 방식 →</a></p>`;
       renderIntro(b);
+      document.getElementById('moreTags')?.addEventListener('click', (event) => {
+        const button = event.currentTarget, extra = document.getElementById('extraTags');
+        extra.hidden = !extra.hidden;
+        button.setAttribute('aria-expanded', String(!extra.hidden));
+        button.textContent = extra.hidden ? `태그 ${b.extraTags.length}개 더 보기` : '추가 태그 접기';
+      });
       paintRead(b);
       loadHoldings(b).catch(() => {
         document.getElementById('holdList').textContent = '소장 정보를 불러오지 못했습니다. 새로고침해 주세요.';

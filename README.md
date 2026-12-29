@@ -18,6 +18,14 @@ pwsh ./run_pipeline.ps1          # 수집(캐시) → 지표 → 태그 → 소�
 ```
 배포는 `main` 브랜치 푸시 시 GitHub Actions 가 `site/` 를 빌드해 GitHub Pages 로 올립니다.
 
+## 책별 태그와 검색
+
+상세 화면은 대표 태그를 최대 5개까지 보여 주고 추가 소재는 접어 둡니다. `/search/?tag=거미`는 둘 다 포함하며, `extra=0`으로 대표 태그만 찾을 수 있습니다. 기본은 태그 가중치순이고 `sort=raw`는 원본 가중치 합순, `sort=loans`는 대출순입니다.
+
+빌드 입력인 `site/src/data/book-tags.json`에는 ID, 제목, 대표 태그 수, 태그별 이름과 두 점수만 있습니다. 개발 서버와 빌드는 제목 색인에서 ID와 제목이 모두 맞는 책에만 태그를 연결합니다. 제목 색인의 태그별 조각 번호로 필요한 가중치 파일만 읽습니다. 기존 서지·주제·원문 키워드와 소장 데이터는 그대로 둡니다.
+
+일반 빌드에는 로컬 분석 파일이 필요 없습니다. 새로 정제한 결과를 반영할 때만 `site/`에서 `node scripts/import-book-tags.mjs ../data/processed/tag_search_trial/search.bin`을 실행합니다. 가져오기는 ID·제목·대출 수를 대조하고 소개 원문과 분석 중간값을 제외합니다. `npm run build` 후 `node --test tests/book-tags.test.mjs tests/search.test.mjs tests/catalog.test.mjs`로 상세와 검색 결과를 검증합니다. 정제본이 달라지면 표본 순위도 함께 확인합니다.
+
 ## 연령별 검색 노출
 
 홈·소개·연령별 7개 목록의 대표 주소를 [사이트맵](https://boboseong.github.io/AgeShelf/sitemap.xml)에 싣습니다. 첫 목록은 `/age/1/`이며 표기는 0~1세, 데이터는 1세 카드 기준입니다. 각 목록의 도입문과 검색 설명은 같은 인기순 자료에서 생성됩니다. 다른 정렬이나 필터를 적용하면 기본 순위 안내를 숨깁니다.

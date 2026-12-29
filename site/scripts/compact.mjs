@@ -2,6 +2,7 @@ import { readFile, readdir, writeFile, mkdir, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandIds, norm } from '../public/js/catalog.js';
+import { addBookTags, readBookTags, tagFile } from './book-tags.mjs';
 
 const read = async file => JSON.parse(await readFile(file, 'utf8'));
 const write = (file, obj) => writeFile(file, JSON.stringify(obj));
@@ -43,18 +44,36 @@ export function devIndex({ server }) {
     }
     return map;
   }
-  let pending, descriptions;
+  const titlePath = join(root, 'search', 'title.json');
+  let pending, descriptions, tagData;
+  async function loadTags() {
+    const title = await read(titlePath);
+    const index = await readBookTags(title);
+    title.tags = index.directory;
+    return { title, index };
+  }
   server.watcher.on('change', path => {
     if (resolve(path) === fileURLToPath(introFile)) descriptions = null;
+    if (resolve(path) === fileURLToPath(tagFile) || resolve(path) === resolve(titlePath)) tagData = null;
   });
   server.middlewares.use(async (req, res, next) => {
     const file = req.url?.match(/\/data\/index\/(\d+\.json)(?:\?|$)/)?.[1];
     const bookFile = req.url?.match(/\/data\/books\/((?:\d{3}|xxx)\.json)(?:\?|$)/)?.[1];
-    if (!file && !bookFile) return next();
+    const searchFile = req.url?.match(/\/data\/search\/(title|tags\/\d+)\.json(?:\?|$)/)?.[1];
+    if (!file && !bookFile && !searchFile) return next();
     try {
+      if (searchFile) {
+        const { title, index } = await (tagData ??= loadTags());
+        const data = searchFile === 'title' ? title : index.parts[Number(searchFile.slice(5))];
+        if (!data) return next();
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(data));
+        return;
+      }
       if (bookFile) {
         const shard = await read(join(root, 'books', bookFile));
         addDescriptions(shard, await (descriptions ??= read(introFile)));
+        addBookTags(shard, (await (tagData ??= loadTags())).index);
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify(shard));
         return;
@@ -62,7 +81,7 @@ export function devIndex({ server }) {
       const index = await ageIndex(join(root, 'index', file), await (pending ??= links()));
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify(index));
-    } catch (err) { pending = descriptions = null; next(err); }
+    } catch (err) { pending = descriptions = tagData = null; next(err); }
   });
 }
 
@@ -87,7 +106,7 @@ function bitmap(values, positions) {
 }
 
 // 한 방향으로만 저장하면 반대 방향의 조회 때 전체 자료가 필요하다. 양방향으로 1비트씩 둔다.
-async function holdings(root) {
+async function holdings(root, tags) {
   const libs = join(root, 'libs'), books = join(root, 'books');
   const files = await jsonFiles(libs);
   const codes = files.map(f => f.slice(0, -5));
@@ -95,11 +114,12 @@ async function holdings(root) {
   // 도서관 디렉터리에서 빠진 코드도 있으므로 실제 소장 파일명 기준으로 정렬한다.
   const masks = new Map(), naru = new Map();
   const intros = await read(introFile);
-  let added = 0;
+  let added = 0, tagged = 0;
   let pairs = 0;
   for (const name of await jsonFiles(books)) {
     const path = join(books, name), shard = await read(path);
     added += addDescriptions(shard, intros);
+    tagged += addBookTags(shard, tags);
     for (const book of Object.values(shard)) {
       recordNaru(naru, book);
       if (!book.libs.length) continue;
@@ -135,7 +155,8 @@ async function holdings(root) {
     await write(path, { n, bits: bits.toString('base64') });
   }
   if (pairs !== count) throw new Error('소장 건수 불일치');
-  return { pairs, libraries: codes.length, heldBooks: ids.length, added };
+  if (tagged !== tags.books.size) throw new Error('검색·상세 태그 권수 불일치');
+  return { pairs, libraries: codes.length, heldBooks: ids.length, added, tagged };
 }
 
 function encodePositions(list) {
@@ -154,9 +175,11 @@ function encodePositions(list) {
 }
 
 // 공백을 제거한 키워드의 글자 위치를 색인한다. 브라우저 String.includes와 똑같이 UTF-16 단위다.
-async function search(root) {
+async function search(root, title, tags) {
   const dir = join(root, 'search'), cards = join(dir, 'card'), text = join(dir, 'text');
-  const title = await read(join(dir, 'title.json'));
+  title.tags = tags.directory;
+  await mkdir(join(dir, 'tags'), { recursive: true });
+  for (const [i, part] of tags.parts.entries()) await write(join(dir, 'tags', i + '.json'), part);
   const { r, kw } = await read(join(dir, 'kw.json'));
   const lines = Array(title.n).fill('');
   let row = 0, stride = 1;
@@ -207,8 +230,11 @@ export async function compact({ dir, logger }) {
   const dist = resolve(fileURLToPath(dir));
   if (dist !== resolve('dist')) throw new Error('예상하지 못한 배포 경로 ' + dist);
   const root = join(dist, 'data');
-  const info = await holdings(root);
+  const title = await read(join(root, 'search', 'title.json'));
+  const tags = await readBookTags(title);
+  const info = await holdings(root, tags);
   logger.info('책 소개 ' + info.added + '권 반영');
-  await search(root);
+  await search(root, title, tags);
+  logger.info('태그 ' + info.tagged + '권, ' + tags.links + '건 반영');
   logger.info('소장 쌍 ' + info.pairs + ', 도서관 ' + info.libraries + ', 소장 도서 ' + info.heldBooks + '권 압축 완료');
 }

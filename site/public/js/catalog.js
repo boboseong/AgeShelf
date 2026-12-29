@@ -16,6 +16,47 @@ export function unpack(bits, ids) {
 
 export const norm = s => (s || '').toLowerCase().replace(/\s+/g, '');
 
+// 제목 색인에는 태그 이름과 조각 번호만 있다. 같은 이름은 띄어쓰기와 대소문자를 무시한다.
+export function tagSearch(index, getJSON) {
+  const labels = new Map(Object.keys(index.tags || {}).map(t => [norm(t), t]));
+  const cache = new Map();
+  const label = query => labels.get(norm(query)) || '';
+  function suggest(query) {
+    const q = norm(query);
+    if (!q) return [];
+    const out = labels.has(q) ? [labels.get(q)] : [];
+    for (const [key, name] of labels) {
+      if (key !== q && key.startsWith(q)) out.push(name);
+      if (out.length === 4) break;
+    }
+    return out;
+  }
+  async function find(query) {
+    const name = label(query);
+    if (!name) return [];
+    const part = index.tags[name];
+    if (!cache.has(part)) {
+      cache.set(part, getJSON('tags/' + part + '.json').catch(error => {
+        cache.delete(part);
+        throw error;
+      }));
+    }
+    const list = (await cache.get(part))[name];
+    if (!Array.isArray(list)) {
+      cache.delete(part);
+      throw new Error('태그 색인 불일치');
+    }
+    // [검색 행, 가중치, 원본 점수 합, 대표 여부]. 화면을 바꿔도 원본 조각의 순서를 유지한다.
+    return list.map(([r, score, raw, primary]) => ({ r, score, raw, primary }));
+  }
+  function ranked(list, sort = 'score') {
+    const loans = (x, y) => index.c[y.r] - index.c[x.r] || x.r - y.r;
+    return list.slice().sort((x, y) => sort === 'loans' ? loans(x, y)
+      : (sort === 'raw' ? y.raw - x.raw : 0) || y.score - x.score || y.raw - x.raw || loans(x, y));
+  }
+  return { label, suggest, find, ranked };
+}
+
 // 제목·저자·출판사를 붙여 정규화한 키에서 모든 단어를 찾는다. 긴 단어부터 검사해 후보를 빨리 줄인다.
 export function basicMatcher(query) {
   const words = query.trim().toLowerCase().split(/\s+/);

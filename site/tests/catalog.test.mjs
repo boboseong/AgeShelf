@@ -62,6 +62,9 @@ test('모든 도서관 소장 목록과 책 상세 정보가 원본과 같다', 
   assert.deepEqual(codes, libs.sort().map(f => f.slice(0, -5)));
   const details = new Map();
   const intros = await json(new URL('../src/data/', import.meta.url), 'book-intros.json');
+  const tags = new Map((await json(new URL('../src/data/', import.meta.url), 'book-tags.json'))
+    .map(([id, title, count, ...labels]) => [id, { title, count, labels: labels.map(t => t[0]) }]));
+  let tagged = 0;
   let introCount = 0;
   let pairs = 0, reverse = 0, books = 0;
   for (const folder of ['books', 'libs']) {
@@ -82,6 +85,14 @@ test('모든 도서관 소장 목록과 책 상세 정보가 원본과 같다', 
             delete book.description;
             introCount++;
           }
+          const topics = tags.get(isbn);
+          if (topics && topics.title === book.title.trim()) {
+            assert.deepEqual(book.tags, topics.labels.slice(0, topics.count), isbn);
+            assert.deepEqual(book.extraTags ?? [], topics.labels.slice(topics.count), isbn);
+            delete book.tags;
+            delete book.extraTags;
+            tagged++;
+          }
           assert.deepEqual(book, before[isbn], path + ' ' + isbn);
           details.set(isbn, book.detail);
           reverse += book.libs.length;
@@ -92,6 +103,7 @@ test('모든 도서관 소장 목록과 책 상세 정보가 원본과 같다', 
   }
   assert.equal(pairs, reverse);
   assert.equal(introCount, Object.keys(intros).length);
+  t.diagnostic('상세 태그 원문 대조 ' + tagged + '건');
   t.diagnostic('책 소개 원문 대조 ' + introCount + '건');
   let links = 0;
   for (const name of await files('index')) {
@@ -111,7 +123,8 @@ test('모든 도서관 소장 목록과 책 상세 정보가 원본과 같다', 
 test('제목·필터·카드, 키워드 원문과 모든 검색 위치를 대조한다', async t => {
   const src = await json(raw, 'search/title.json');
   const dst = await json(built, 'search/title.json');
-  const { kwStride, kwParts, chunk, ...cols } = dst;
+  const { kwStride, kwParts, chunk, tags, ...cols } = dst;
+  assert.ok(Object.keys(tags).length > 0);
   assert.deepEqual({ ...cols, chunk: src.chunk }, src);
   const { r, kw } = await json(raw, 'search/kw.json');
   const original = Array(src.n).fill('');

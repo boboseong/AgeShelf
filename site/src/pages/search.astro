@@ -8,6 +8,7 @@ import { SITE_BASE } from '../config';
 //   /data/search/title.json   제목·저자·출판사·필터·순위용 열 묶음(ISBN 순) — 먼저 받아 바로 결과를 보인다
 //   /data/search/card/{k}.json 표지·막대(행 k*chunk 부터) — 화면에 그리는 결과의 조각만 받는다
 //   /data/search/text/{k}.json 검색어 글자의 위치만 받아 내용으로 맞은 책을 덧붙인다.
+//   /data/search/tags/{k}.json 선택한 태그의 가중치와 대표·추가 구분을 읽는다.
 const profAges: number[] = (meta as any).bar_ages ?? meta.profile_ages.filter((a: number) => a <= 10);   // 막대는 1~10세
 const kdc1Names: Record<string, string> = (meta as any).kdc1_names ?? {};
 const flagTags: string[] = (meta as any).flag_tags ?? [];
@@ -18,15 +19,25 @@ const nBooks: number = searchMeta.n;
 ---
 <Base title="책 검색">
   <h1>책 검색</h1>
-  <p class="sub">어린이책 {nBooks.toLocaleString()}권을 제목·저자·출판사와 책소개 키워드로 찾습니다.</p>
+  <p class="sub">어린이책 {nBooks.toLocaleString()}권을 제목·저자·출판사, 태그와 책 소개 키워드로 찾습니다.</p>
   <div id="libBar" class="libbar" hidden>
     <span><span>우리 도서관: <b id="libName"></b></span><button type="button" class="xbtn" id="libOff" aria-label="도서관 해제" title="도서관 해제"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button></span>
     <label class="libonly"><input id="libOnly" type="checkbox" autocomplete="off" />소장 책만 보기</label>
   </div>
+  <div id="tagBar" hidden>
+    <button id="tagOff" type="button"><span id="tagName"></span><span aria-hidden="true">×</span></button>
+    <label><input id="includeExtra" type="checkbox" checked autocomplete="off" />추가 태그 포함</label>
+    <select id="tagSort" class="fsel" aria-label="태그 검색 정렬" autocomplete="off">
+      <option value="score">태그 가중치순</option>
+      <option value="raw">원본 가중치순</option>
+      <option value="loans">대출순</option>
+    </select>
+  </div>
   <div class="sbox">
-    <input id="q" type="search" placeholder="예: 달님 안녕, 안녕달, 보림" aria-label="책 제목·저자·출판사" autocomplete="off" />
+    <input id="q" type="search" placeholder="예: 달님 안녕, 안녕달, 거미" aria-label="책 제목·저자·출판사·태그" autocomplete="off" />
     <label><input id="picOnly" type="checkbox" autocomplete="off" />그림책만</label>
   </div>
+  <nav id="tagSuggestions" aria-label="태그로 찾기" hidden></nav>
   <details class="filters" id="filters">
     <summary>필터 <span id="filterSummary" class="sub"></span></summary>
     <div class="fgroup"><div class="flabel">주제</div>
@@ -55,6 +66,16 @@ const nBooks: number = searchMeta.n;
     #q { flex:1; min-width:0; height:44px; padding:0 14px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--fg); font-size:16px; }
     .sbox label { flex:none; display:inline-flex; align-items:center; gap:6px; min-height:44px; font-size:14px; cursor:pointer; }
     .sbox label input { width:18px; height:18px; margin:0; accent-color:var(--accent2); }
+    #tagBar, #tagSuggestions { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; margin:0 0 12px; font-size:14px; }
+    #tagBar label { display:inline-flex; align-items:center; gap:6px; cursor:pointer; min-height:36px; }
+    #tagBar input { width:18px; height:18px; margin:0; accent-color:var(--accent2); }
+    #tagSort { margin-left:auto; font-size:14px; }
+    #tagSuggestions { gap:6px; color:var(--muted); }
+    #tagSuggestions a, #tagOff { display:inline-flex; align-items:center; gap:8px; background:#e6f2eb; color:#285e4f; border:0; border-radius:20px; font:inherit; font-weight:600; padding:5px 12px; min-height:36px; cursor:pointer; overflow-wrap:anywhere; }
+    #tagOff { background:#2f6859; color:white; }
+    #tagOff span:last-child { font-size:20px; line-height:1; }
+    #tagOff:hover { background:#215346; }
+    #tagSuggestions a:hover { text-decoration:underline; text-underline-offset:3px; }
     #count { margin-bottom:12px; }
     #count:empty { display:none; }
     #titleRetry { min-height:32px; white-space:nowrap; }
@@ -77,6 +98,8 @@ const nBooks: number = searchMeta.n;
     let rows = [];         // 원본의 행 번호가 카드와 키워드 위치를 연결한다.
     let makeMatcher, matchesBasic, findKeywords, kwRows = null, kwQuery = '', kwFailed = false, kwTimer, request = 0;
     let loading = false;
+    let tags, selectedTag = '', tagResult = null, keywordTags = [];
+    const includeExtra = $('#includeExtra'), tagSort = $('#tagSort');
     let hits = [], kwHits = [], shown = 0, kwShown = 0;
     const cards = new Map();   // 카드 조각 번호 → Promise<{ cv, pf }>
     const t0 = performance.now(); window.__searchTiming = {};
@@ -89,6 +112,9 @@ const nBooks: number = searchMeta.n;
     function readView() {
       const params = new URLSearchParams(location.search);
       $('#q').value = params.get('q') || '';
+      selectedTag = (params.get('tag') || '').trim().slice(0, 60);
+      includeExtra.checked = params.get('extra') !== '0';
+      tagSort.value = ['raw', 'loans'].includes(params.get('sort')) ? params.get('sort') : 'score';
       picOnly.checked = params.get('pic') === '1';
       for (const f of fields) {
         state[f] = new Set(params.getAll(f).flatMap(v => v.split(',')).filter(v => allowed[f].has(v)));
@@ -105,6 +131,11 @@ const nBooks: number = searchMeta.n;
     }
     function writeView(save = false) {
       const p = new URLSearchParams();
+      if (selectedTag) {
+        p.set('tag', selectedTag);
+        if (!includeExtra.checked) p.set('extra', '0');
+        if (tagSort.value !== 'score') p.set('sort', tagSort.value);
+      }
       if (norm($('#q').value)) p.set('q', $('#q').value);
       if (picOnly.checked) p.set('pic', '1');
       for (const f of fields) if (state[f].size) p.set(f, [...state[f]].join(','));
@@ -133,7 +164,7 @@ const nBooks: number = searchMeta.n;
     }
     function remember(card) {
       clearTimeout(positionTimer);
-      if ((!card && restoring) || !T || (libOnly && !libSet)) return;
+      if ((!card && restoring) || !T || (libOnly && !libSet) || (selectedTag && !tagResult?.list)) return;
       restoring = false;
       const focus = !!card;
       if (!card && scrollY > 0) {
@@ -155,7 +186,7 @@ const nBooks: number = searchMeta.n;
       aligned.y = scrollY;
     }
     function restorePosition() {
-      if (!restoring || !T || (libOnly && !libSet) || drawFrame) return;
+      if (!restoring || !T || (libOnly && !libSet) || drawFrame || (selectedTag && !tagResult?.list)) return;
       const card = place.isbn && $(`a.card[data-isbn="${CSS.escape(place.isbn)}"]`);
       if (!card && place.isbn) {
         // 소장 조건이 다른 기기에서는 같은 책이 뒤로 밀릴 수 있다. 내용 결과는 제목 결과 뒤에 이어진다.
@@ -284,7 +315,7 @@ const nBooks: number = searchMeta.n;
         const bars = el.querySelector('.bars'); if (bars) bars.innerHTML = barsHTML(c.pf[j]);
         // 저자 줄: 조각의 저자 원문을 책 상세·나이 목록 카드와 같은 규칙으로(card.js AgeShelfByline). 조각이 오기 전엔 제목 색인의 짧은 저자
         const me = el.querySelector('.meta'); if (me) me.innerHTML = window.AgeShelfByline(author, b.pub, c.y[j] || '');
-        if (el.closest('#kwOut')) {
+        if (el.closest('#kwOut') && !el.querySelector('.kwhit')) {
           const q = norm($('#q').value);
           const match = (c.kw?.[j] || b.kw || '').split(' ').filter(w => norm(w).includes(q)).slice(0, 3);
           if (match.length) {
@@ -303,12 +334,19 @@ const nBooks: number = searchMeta.n;
       const tp = topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
       return window.AgeShelfBadges(b.fm, b.pic, tp, topics, { topic: state.topic, form: state.form }, false);
     }
+    function tagNote(match) {
+      if (!match) return '';
+      const name = selectedTag || tags.label(kwQuery);
+      const kind = match.primary ? '대표 태그' : '추가 태그';
+      const raw = selectedTag && tagSort.value === 'raw' ? ' · 원본 ' + (match.raw ? match.raw + '점' : '점수 없음') : '';
+      return `<i class="kwhit">${kind} #${esc(name)}${raw}</i>`;
+    }
     function card(b) {
       const axis = profAges.map((a) => `<span>${a}</span>`).join('');
       const href = `${base}/b/?isbn=${b.isbn}`;
       // 나이 페이지 카드와 같은 틀: 표지(왼쪽 세로를 채움) · 제목 · 저자·출판사 · 짧은 지표 · 배지 · 막대 (표지·막대는 조각이 오면 채운다)
       const line = [window.AgeShelfRead.rating(b.isbn) ? `<span class="rdmark">읽은 책 ★${window.AgeShelfRead.rating(b.isbn)}</span>` : '', window.AgeShelfWant.has(b.isbn) ? '<span class="wtmark">빌릴 책에 담음</span>' : '',
-        `<span>총 ${b.total.toLocaleString()}번 빌림</span>`].filter(Boolean).join('\u00a0· ');
+        `<span>총 ${b.total.toLocaleString()}번 빌림</span>`, tagNote(b.tagMatch)].filter(Boolean).join('\u00a0· ');
       return `<a class="card pending" href="${href}" data-r="${b.r}" data-isbn="${esc(b.isbn)}">
         <div class="cv"><div class="cover"></div></div>
         <div class="cbody">${window.AgeShelfTitle(b.title)}
@@ -369,7 +407,7 @@ const nBooks: number = searchMeta.n;
     function countLine(q) {
       const n = hits.length, k = kwHits.length;
       if (libOnly && !libSet) { $('#count').textContent = ''; return; }
-      const wait = q && !kwRows ? (kwFailed ? '내용 검색을 불러오지 못했습니다.' : '내용에서 더 찾는 중…') : '';
+      const wait = kwFailed ? '일부 내용 검색을 불러오지 못했습니다.' : q && !kwRows ? '내용에서 더 찾는 중…' : '';
       const empty = libOnly ? '조건에 맞는 소장 책이 0권입니다.' : '맞는 책이 없습니다.';
       $('#count').textContent = [n ? `${n.toLocaleString()}권` : '', wait || (n && k ? `내용에서 ${k.toLocaleString()}권 더` : '')].filter(Boolean).join(' · ') || (k ? '' : empty);
       if (q && kwFailed) {
@@ -379,23 +417,34 @@ const nBooks: number = searchMeta.n;
         $('#count').append(' ', retry);
       }
     }
-    // 내용으로만 맞은 책: 제목·저자·출판사에는 없고 책소개 키워드에 검색어가 있는 책 (대출 많은 순)
+    // 일반 검색의 제목 결과는 유지한다. 내용에서는 정확한 태그 일치부터 보이고 원본 키워드 결과를 이어 붙인다.
     function kwMatch() {
-      const out = kwRows ? Array.from(kwRows, r => rows[r]).filter(b => !matchesBasic(b.key) && passes(b)).sort((x, y) => y.total - x.total) : [];
-      $('#kwHead').innerHTML = `내용에서 찾은 책 ${out.length.toLocaleString()}권<small>제목·저자·출판사로 찾은 책을 제외하고 책소개 키워드에 “${esc($('#q').value.trim())}”가 들어 있는 책</small>`;
+      const eligible = b => !matchesBasic(b.key) && passes(b);
+      const used = new Set(keywordTags.map(m => m.r));
+      const out = keywordTags.filter(m => eligible(rows[m.r])).map(m => ({ ...rows[m.r], tagMatch: m }));
+      if (kwRows) {
+        const rest = Array.from(kwRows, r => rows[r]).filter(b => !used.has(b.r) && eligible(b));
+        rest.sort((x, y) => y.total - x.total);
+        for (const book of rest) out.push(book);
+      }
+      $('#kwHead').innerHTML = `내용에서 찾은 책 ${out.length.toLocaleString()}권<small>위 결과를 제외하고 태그나 책 소개 키워드에서 “${esc($('#q').value.trim())}”를 찾았습니다.</small>`;
       return out;
     }
     function requestKeywords(q) {
       if (q === kwQuery && !kwFailed) return;
       clearTimeout(kwTimer);
       const id = ++request;
-      kwQuery = q; kwRows = null; kwFailed = false;
+      kwQuery = q; kwRows = null; keywordTags = []; kwFailed = false;
       if (!q) return;
       kwTimer = setTimeout(async () => {
         try {
-          const result = await findKeywords(q);
+          const [result, exact] = await Promise.allSettled([findKeywords(q), tags.find(q)]);
           if (id !== request) return;
-          kwRows = result;
+          for (const response of [result, exact]) {
+            if (response.status === 'rejected') { kwFailed = true; console.error(response.reason); }
+          }
+          kwRows = result.status === 'fulfilled' ? result.value : new Set();
+          keywordTags = exact.status === 'fulfilled' ? tags.ranked(exact.value) : [];
           window.__searchTiming.kw = Math.round(performance.now() - t0);
           // 먼저 그린 제목과 사용자가 펼친 '더 보기'는 유지한다.
           kwHits = kwMatch(); kwShown = 0; $('#kwOut').innerHTML = '';
@@ -408,23 +457,87 @@ const nBooks: number = searchMeta.n;
         countLine(q);
       }, 150);
     }
+    function tagControls(q) {
+      $('#tagBar').hidden = !selectedTag;
+      $('#tagName').textContent = '#' + selectedTag;
+      $('#tagOff').ariaLabel = selectedTag + ' 태그 해제';
+      $('#q').placeholder = selectedTag ? '이 태그에서 제목·저자·출판사로 좁히기' : '예: 달님 안녕, 안녕달, 거미';
+      const nav = $('#tagSuggestions');
+      const options = !selectedTag && tags ? tags.suggest(q.replace(/^#/, '')) : [];
+      nav.hidden = !options.length;
+      nav.innerHTML = options.length ? '태그로 찾기 ' + options.map(name => {
+        const p = new URLSearchParams({ tag: name });
+        if (picOnly.checked) p.set('pic', '1');
+        for (const f of fields) if (state[f].size) p.set(f, [...state[f]].join(','));
+        return `<a href="${base}/search/?${esc(p.toString())}">#${esc(name)}</a>`;
+      }).join('') : '';
+    }
+    // 태그를 눌러 연 목록에서는 제목 일치나 원본 키워드만으로 다른 책을 섞지 않는다.
+    // 조각을 기다리는 중에 검색 조건이 바뀌면 최신 조건으로만 그린다.
+    function renderTag(q) {
+      const info = $('#count');
+      if (tagResult?.name !== selectedTag) {
+        const result = tagResult = { name: selectedTag };
+        tags.find(selectedTag).then(list => {
+          if (tagResult !== result) return;
+          result.list = list;
+          render();
+        }).catch(error => {
+          if (tagResult !== result) return;
+          result.failed = true;
+          console.error(error);
+          render();
+        });
+      }
+      if (!tagResult.list) {
+        hits = []; kwHits = []; syncMore();
+        info.textContent = tagResult.failed ? '태그 목록을 불러오지 못했습니다.' : '태그로 찾는 중…';
+        if (tagResult.failed) {
+          const retry = document.createElement('button');
+          retry.type = 'button'; retry.className = 'linkbtn'; retry.textContent = '다시 시도';
+          retry.addEventListener('click', () => { info.focus({ preventScroll: true }); tagResult = null; render(); }, { once: true });
+          info.append(' ', retry);
+        }
+        return;
+      }
+      const matching = tagResult.list.filter(m => {
+        const book = rows[m.r];
+        return passes(book) && (!q || matchesBasic(book.key));
+      });
+      const main = matching.filter(m => m.primary);
+      hits = tags.ranked(includeExtra.checked ? matching : main, tagSort.value)
+        .map(m => ({ ...rows[m.r], tagMatch: m }));
+      kwHits = [];
+      countLine('');
+      const extra = matching.length - main.length;
+      if (extra) {
+        info.textContent = includeExtra.checked
+          ? `${hits.length.toLocaleString()}권 · 대표 ${main.length.toLocaleString()}권 · 추가 ${extra.toLocaleString()}권`
+          : `대표 태그 ${main.length.toLocaleString()}권 · 추가 태그 ${extra.toLocaleString()}권 제외`;
+      }
+      renderMore();
+    }
     function render() {
       cancelAnimationFrame(drawFrame); drawFrame = 0;
       const filtering = syncChips();
       const query = $('#q').value;
       const q = norm(query);
-      if (!q && !filtering) resetRange();
+      if (selectedTag && tags) selectedTag = tags.label(selectedTag) || selectedTag;
+      if (!selectedTag) tagResult = null;
+      tagControls(q);
+      if (!q && !filtering && !selectedTag) resetRange();
       writeView();
       if (!T) {
-        if (q || filtering) loadTitle();
+        if (q || filtering || selectedTag) loadTitle();
         else $('#count').textContent = '';
         return;
       }
       // 띄어쓰기만 바뀌어도 기본 검색의 단어 경계는 달라진다. 내용 검색은 붙인 문구를 그대로 재사용한다.
       matchesBasic = makeMatcher(query);
-      requestKeywords(q);
+      requestKeywords(selectedTag ? '' : q);
       visible?.disconnect();
       $('#out').innerHTML = ''; $('#kwOut').innerHTML = ''; shown = 0; kwShown = 0;
+      if (selectedTag) { renderTag(q); return; }
       if (q.length < 1 && !filtering) { hits = []; kwHits = []; $('#count').textContent = ''; $('#moreBtn').hidden = true; $('#kwHead').hidden = true; return; }
       // 여러 단어는 제목 안에서 이어진 문구만 우대한다. 저자·출판사 경계에서 붙은 단어는 대출순을 유지한다.
       const multiWord = /\s/.test(query.trim());
@@ -441,6 +554,13 @@ const nBooks: number = searchMeta.n;
       if (q && !window.__searchTiming.first) window.__searchTiming.first = Math.round(performance.now() - t0);
     }
     $('#q').addEventListener('input', changed);
+    includeExtra.addEventListener('change', changed);
+    tagSort.addEventListener('change', changed);
+    $('#tagOff').addEventListener('click', () => {
+      selectedTag = ''; includeExtra.checked = true; tagSort.value = 'score';
+      changed();
+      $('#q').focus({ preventScroll: true });
+    });
     picOnly.addEventListener('change', changed);
     $('#moreBtn').addEventListener('click', () => {
       limit = shown + kwShown + PAGE;
@@ -461,7 +581,7 @@ const nBooks: number = searchMeta.n;
       if (rect.top < edge) scrollBy(0, Math.floor(rect.top - edge) - 4);
       else if (rect.bottom > innerHeight) scrollBy(0, Math.ceil(rect.bottom - innerHeight) + 4);
     });
-    if (!restoring) $('#q').focus({ preventScroll: true });
+    if (!restoring && !selectedTag) $('#q').focus({ preventScroll: true });
     async function getJSON(name, options) {
       const r = await fetch(`${base}/data/search/${name}?v=${v}`, options);
       if (!r.ok) throw new Error('search: ' + r.status);
@@ -479,7 +599,7 @@ const nBooks: number = searchMeta.n;
       loading = true;
       const controller = new AbortController();
       try {
-        const [j, { expandIds, basicMatcher, keywordSearch }] = await Promise.all([
+        const [j, { expandIds, basicMatcher, keywordSearch, tagSearch }] = await Promise.all([
           getJSON('title.json', { cache: retry ? 'reload' : 'default', signal: controller.signal }),
           window.AgeShelfLib.catalog(base),
         ]);
@@ -489,6 +609,7 @@ const nBooks: number = searchMeta.n;
           pic: j.x[r], k2: j.k[r] || '', fm: j.forms[j.f[r]] || '', flb: j.g[r] || 0, tpb: j.o[r] || 0,
           key: norm(t + ' ' + j.a[r] + ' ' + (j.pubs[j.p[r]] || ''))
         }));
+        tags = tagSearch(j, getJSON);
         T = j;
         makeMatcher = basicMatcher;
         findKeywords = keywordSearch(j, getJSON);
@@ -496,7 +617,7 @@ const nBooks: number = searchMeta.n;
         render();
       } catch (e) {
         controller.abort();  // 모듈이 먼저 실패했으면 진행 중인 색인 전송을 재시도 전에 중단한다.
-        if (!norm($('#q').value) && !picOnly.checked && fields.every(f => !state[f].size)) {
+        if (!selectedTag && !norm($('#q').value) && !picOnly.checked && fields.every(f => !state[f].size)) {
           info.textContent = '';
           return;
         }
