@@ -526,7 +526,7 @@
           ('memo' in x && (typeof x.memo !== 'string' || x.memo.length > 200)) ||
           ('updatedAt' in x && !timestamp(x.updatedAt))) { skipped++; continue; }
       const current = books[isbn];
-      const file = { r: x.r, at: x.at, t: String(x.t || '').slice(0, 300), by: String(x.by || '').slice(0, 200), cv: /^https?:\/\//.test(x.cv || '') ? String(x.cv).slice(0, 500) : '' };
+      const file = { r: x.r, at: x.at, t: String(x.t || '').slice(0, 300), by: String(x.by || '').slice(0, 200), cv: /^(?:https?:\/\/|\/AgeShelf\/covers\/[a-f0-9]{2}\/[a-f0-9]{24}\.webp$)/.test(x.cv || '') ? String(x.cv).slice(0, 500) : '' };
       if (x.updatedAt) file.updatedAt = x.updatedAt;
       if (Number.isFinite(Number(x.age)) && Number(x.age) > 0) file.age = Number(x.age);
       if (x.memo) file.memo = x.memo;

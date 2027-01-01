@@ -100,7 +100,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     }
     function row([isbn, x]) {
       const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
-      const cv = window.AgeShelfCovers.image(isbn, x.t, x.by, x.cv);
+      const cv = window.AgeShelfCovers.image(isbn, x.t, x.by, shelfCover(isbn, x.cv));
       return `<div class="card sh-row" data-isbn="${esc(isbn)}">
         <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>
         <div class="cbody">
@@ -163,19 +163,43 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
     document.addEventListener('ageshelf:read', render);
-    render();
-
     // ── 빌릴 책 (PLAN 14) ── 고른 도서관(나이별 목록과 같은 ageshelf.lib) 한 곳을 기준으로 있는 책을 먼저 보여 준다
     const W = window.AgeShelfWant, L = window.AgeShelfLib;
+    // 이전에 담은 책은 저장 당시 표지가 남아 있다. 개인 기록은 건드리지 않고 표시만 갱신한다.
+    let coverUpdates, updatingCovers = false;
+    function shelfCover(isbn, saved) {
+      const hash = coverUpdates?.[isbn];
+      if (hash === '') return '';
+      return typeof hash === 'string' && /^[a-f0-9]{24}$/.test(hash)
+        ? `${base}/covers/${hash.slice(0, 2)}/${hash}.webp` : saved;
+    }
+    async function refreshCovers() {
+      if (coverUpdates || updatingCovers || (!R.count() && !Object.keys(W.all()).length)) return;
+      updatingCovers = true;
+      try {
+        const response = await fetch(`${base}/data/shelf-covers.json?v=${window.__dataVersion || ''}`);
+        if (!response.ok) return;
+        const next = await response.json();
+        if (!next || typeof next !== 'object' || Array.isArray(next)) return;
+        coverUpdates = next;
+      } catch {
+        return; // 연결이 끊겨도 기기에 저장된 표지로 계속 볼 수 있다.
+      } finally {
+        updatingCovers = false;
+      }
+      render();
+      renderWant();
+    }
     let heldCode = '', held = null, wantDir;   // 고른 도서관의 소장 ISBN과 검색 주소 목록
     let wantRequest = 0, wantLib;
     function wantCard([isbn, x], mode) {
       const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
-      const cv = window.AgeShelfCovers.image(isbn, x.t, x.by, x.cv);
+      const url = shelfCover(isbn, x.cv);
+      const cv = window.AgeShelfCovers.image(isbn, x.t, x.by, url);
       const go = mode === 'held' ? `<button type="button" class="wt-go" data-find>도서관에서 찾기 ↗</button>`
         : `<a class="wt-other" href="${href}#holdings">${mode === 'none' ? '다른 도서관 보기' : '소장 도서관 보기'}</a>`;
       return `<div class="card" data-isbn="${esc(isbn)}">
-        <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>${window.AgeShelfCvActs(isbn, x.t, x.by, x.cv, x.age)}
+        <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>${window.AgeShelfCvActs(isbn, x.t, x.by, url, x.age)}
         <div class="cbody"><a href="${href}"><div class="title">${esc(main)}</div></a>${x.by ? `<div class="meta">${esc(x.by)}</div>` : ''}</div>
         <div class="grp">${go}</div>
       </div>`;
@@ -286,6 +310,10 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     const paintReadN = () => { const n = R.count(); $('#kReadN').textContent = n ? n.toLocaleString() : ''; };
     document.addEventListener('ageshelf:read', paintReadN); paintReadN();
     document.addEventListener('ageshelf:want', renderWant); renderWant();
+    document.addEventListener('ageshelf:read', refreshCovers);
+    document.addEventListener('ageshelf:want', refreshCovers);
+    render();
+    refreshCovers();
     L.watch(() => {
       const lib = L.get();
       if (wantLib?.code === lib?.code && wantLib?.name === lib?.name) return;

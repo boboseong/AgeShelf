@@ -53,6 +53,14 @@ python scripts/collect_book_details.py --limit 500 --export
 `"목록 ISBN": ["목록 제목", "출처 ISBN", 정보나루 번호]`를 기록하고 다시 실행합니다.
 완료되면 `site/src/data/book-intros.json`에 제목과 소개가 저장됩니다. 빌드할 때 제목이 여전히 일치하는 상세 파일에만 소개를 추가합니다.
 
+## 보충 표지와 자체 소개
+
+보완한 표지는 `site/public/covers`에 WebP로 보관합니다. `site/src/data/book-overrides.json`의 `covers`는 ISBN별로 제목과 파일 해시 앞 24자리를 기록합니다. 빈 해시는 다른 책의 표지를 숨기고 대체 표지를 표시한다는 뜻입니다. `written`은 자체 작성하거나 교정한 소개의 본문 해시 앞 24자리입니다. 본문은 기존 소개와 함께 `book-intros.json`에 둡니다.
+
+`scripts/export_site.py`는 같은 ISBN과 제목에만 표지를 적용하고 본문 해시가 일치할 때만 자체 소개로 표시합니다. 전체 내보내기에서 `site/public/data/shelf-covers.json`도 갱신합니다. 이전에 저장한 책의 표지는 이 색인으로 표시하며 기기나 계정의 독서 기록은 바꾸지 않습니다. 표본 소개를 다시 수집해도 기존 목록과 자체 작성 원고가 유지됩니다.
+
+일반 배포에는 수집용 캐시가 필요 없습니다. `site`에서 `npm run build` 후 `node --test tests/curated-books.test.mjs tests/covers.test.mjs tests/catalog.test.mjs`로 서지 연결과 이미지 파일을 검증합니다.
+
 ## 배포 데이터와 검증
 
 Node.js 22 이상을 사용합니다. `site/public/data`는 내보낸 원본입니다. `npm run build`가 끝날 때

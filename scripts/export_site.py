@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import shutil
 import re
@@ -106,6 +107,31 @@ def cover_short(url) -> str:
     return "" if not rest else (f"{i}{rest}" if i >= 0 else f"9{rest}")
 
 
+def apply_book_overrides(books: pd.DataFrame) -> dict:
+    """Keep reviewed covers and introduction credits when exporting fresh library data."""
+    rules = json.loads((SITE_DATA / "book-overrides.json").read_text(encoding="utf-8"))
+    intros = json.loads((SITE_DATA / "book-intros.json").read_text(encoding="utf-8"))
+    titles = books.bookname.fillna("").str.strip().to_dict()
+    covers = {}
+    for isbn, (title, digest) in rules["covers"].items():
+        if titles.get(isbn) != title:
+            continue
+        if digest and not re.fullmatch("[0-9a-f]{24}", digest):
+            raise ValueError(f"Invalid cover hash for {isbn}")
+        covers[isbn] = digest
+    # An empty hash explicitly clears a cover belonging to a different book.
+    urls = {i: f"/AgeShelf/covers/{h[:2]}/{h}.webp" if h else "" for i, h in covers.items()}
+    if urls:
+        books.loc[list(urls), "bookImageURL"] = list(urls.values())
+    written = set()
+    for isbn, expected in rules["written"].items():
+        entry = intros.get(isbn)
+        if entry and entry[0] == titles.get(isbn) and hashlib.sha256(entry[1].encode()).hexdigest()[:24] == expected:
+            written.add(isbn)
+    books["own_intro"] = books.index.isin(written)
+    return covers
+
+
 def book_card(b: pd.Series) -> dict:
     return {
         "libs": HOLDINGS.get(b.isbn13, []),
@@ -140,6 +166,8 @@ def write_shards(books: pd.DataFrame, out_dir: Path, nshards: int = 1000, elig: 
     shards["xxx"] = {}                                # ISBN 끝 세 자리가 숫자가 아닌 예외 (예: '…(2)')
     for b in books.itertuples():
         card = book_card(books.loc[b.isbn13])
+        if "own_intro" in books and books.at[b.isbn13, "own_intro"]:
+            card["introSource"] = {"kind": "own", "name": "아이의 서재", "url": ""}
         card.pop("upper", None)                       # 조각 용량 절감
         card["prof"] = [round(v, 3) for v in card["prof"]]
         card["cents"] = [round(v, 2) for v in card["cents"]]
@@ -514,7 +542,12 @@ def main():
     src = ROOT / "data" / ("sample" if args.sample else "processed")
     books = pd.read_parquet(src / "books_metrics.parquet").set_index("isbn13", drop=False)
     n_all = len(books)
-    books = books[books.total_loans >= SITE_MIN_TOTAL]
+    books = books[books.total_loans >= SITE_MIN_TOTAL].copy()
+    if not args.sample:
+        shelf_covers = apply_book_overrides(books)
+        if not args.search_only and not args.years_only:
+            PUB.mkdir(parents=True, exist_ok=True)
+            (PUB / "shelf-covers.json").write_text(json.dumps(shelf_covers, separators=(",", ":")), encoding="utf-8")
     ranks = pd.read_parquet(src / "age_ranks.parquet")
     ranks = ranks[ranks.isbn13.isin(books.index)]
     print(f"수록 하한 총 대출 {SITE_MIN_TOTAL}건: {n_all:,} → {len(books):,}권")

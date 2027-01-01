@@ -57,6 +57,7 @@ const topics: string[] = (meta as any).topics ?? [];
     .bd-tags .extra-tags a { background:var(--bg); color:#595349; }
     .bd-intro-title { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; }
     .bd-intro-title a { color:var(--accent2); font-size:13px; padding:3px 0; }
+    .bd-intro-title > span { color:var(--muted); font-size:13px; }
     .bd-intro-title a:hover, .bd-intro button:hover { text-decoration:underline; text-underline-offset:3px; }
     .bd-intro p { margin:6px 0 0; font-size:15px; line-height:1.75; overflow-wrap:anywhere; white-space:pre-line; }
     .bd-intro button { display:flex; align-items:center; gap:6px; color:var(--accent2); font:inherit; font-weight:600; font-size:14px; cursor:pointer; padding:6px 6px 6px 0; min-height:36px; margin:2px 0 -6px; background:none; border:0; }
@@ -248,8 +249,8 @@ const topics: string[] = (meta as any).topics ?? [];
         </div>
         ${b.description || b.tags?.length ? `<div class="bd-notes">
           ${b.description ? `<section class="bd-intro" id="intro" aria-labelledby="introTitle">
-            <div class="bd-intro-title"><h3 id="introTitle">책 소개</h3>
-              ${b.detail ? `<a href="${esc(b.detail)}" target="_blank" rel="noopener" aria-label="도서관 정보나루에서 책 상세 보기 (새 창)">도서관 정보나루 ↗</a>` : ''}
+            <div class="bd-intro-title"><h3 id="introTitle">${b.introSource?.kind === 'draft' ? '함께 읽기' : '책 소개'}</h3>
+              ${b.introSource ? (b.introSource.url ? `<a href="${esc(b.introSource.url)}" target="_blank" rel="noopener noreferrer">${esc(b.introSource.name)} ↗</a>` : `<span>${esc(b.introSource.name)}</span>`) : b.detail ? `<a href="${esc(b.detail)}" target="_blank" rel="noopener" aria-label="도서관 정보나루에서 책 상세 보기 (새 창)">도서관 정보나루 ↗</a>` : ''}
             </div>
             <p id="introText"></p>
           </section>` : ''}
@@ -276,7 +277,7 @@ const topics: string[] = (meta as any).topics ?? [];
           <p class="bd-note">대출은 실제 건수이고, 막대는 나이마다 회원 수가 다른 것을 보정한 비중이라 가장 높은 나이가 다를 수 있습니다. 종합 점수 –\u2060는 그 나이 인기·적합도순 목록의 후보가 아니라는 뜻입니다.</p>
         </details>
       </section>
-      <p class="bd-foot">ISBN ${esc(b.isbn13)}${b.detail && !b.description ? ` · <a href="${esc(b.detail)}" target="_blank" rel="noopener">정보나루 도서 상세 ↗</a>` : ''} · <a href="${base}/about#terms">계산 방식 →</a></p>`;
+      <p class="bd-foot">ISBN ${esc(b.isbn13)}${b.detail && (!b.description || b.introSource) ? ` · <a href="${esc(b.detail)}" target="_blank" rel="noopener">정보나루 도서 상세 ↗</a>` : ''} · <a href="${base}/about#terms">계산 방식 →</a></p>`;
       renderIntro(b);
       document.getElementById('moreTags')?.addEventListener('click', (event) => {
         const button = event.currentTarget, extra = document.getElementById('extraTags');

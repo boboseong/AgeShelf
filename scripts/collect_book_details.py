@@ -201,6 +201,12 @@ if __name__ == '__main__':
     corrections = json.loads(overrides.read_text(encoding='utf-8'))
     data = report(manifest, collect(manifest, corrections))
     if args.export:
-        public = {b['isbn13']: [b['title'], b['description']] for b in data if b['status'] == 'available'}
-        save(data_dir / 'book-intros.json', dict(sorted(public.items())))
+        # A ranked sample must not erase the rest of the catalog or replace reviewed copy.
+        target = data_dir / 'book-intros.json'
+        rules = data_dir / 'book-overrides.json'
+        protected = json.loads(rules.read_text(encoding='utf-8'))['written'] if rules.exists() else {}
+        public = json.loads(target.read_text(encoding='utf-8')) if target.exists() else {}
+        public.update({b['isbn13']: [b['title'], b['description']] for b in data
+                       if b['status'] == 'available' and b['isbn13'] not in protected})
+        save(target, dict(sorted(public.items())))
         print('Exported', len(public), 'book descriptions')
