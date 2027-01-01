@@ -99,7 +99,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
       return d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.` : `${d.getMonth() + 1}월 ${d.getDate()}일`;
     }
     function row([isbn, x]) {
-      const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
+      const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = window.AgeShelfBookUrl?.(isbn) ?? `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
       const cv = window.AgeShelfCovers.image(isbn, x.t, x.by, shelfCover(isbn, x.cv));
       return `<div class="card sh-row" data-isbn="${esc(isbn)}">
         <a class="cv" href="${href}" tabindex="-1" aria-hidden="true">${cv}</a>
@@ -193,7 +193,7 @@ const regionNames: Record<string, string> = (meta as any).region_names ?? {};
     let heldCode = '', held = null, wantDir;   // 고른 도서관의 소장 ISBN과 검색 주소 목록
     let wantRequest = 0, wantLib;
     function wantCard([isbn, x], mode) {
-      const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
+      const { main } = window.AgeShelfBiblio.splitTitle(x.t || isbn), href = window.AgeShelfBookUrl?.(isbn) ?? `${base}/b/?isbn=${encodeURIComponent(isbn)}`;
       const url = shelfCover(isbn, x.cv);
       const cv = window.AgeShelfCovers.image(isbn, x.t, x.by, url);
       const go = mode === 'held' ? `<button type="button" class="wt-go" data-find>도서관에서 찾기 ↗</button>`

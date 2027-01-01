@@ -1,0 +1,115 @@
+---
+import { readFile } from 'node:fs/promises';
+import Detail from '../b.astro';
+import Cover from '../../components/Cover.astro';
+import { SITE_BASE as base } from '../../config';
+import { credits, splitTitle, pubYear, listCover } from '../../lib/biblio.js';
+import { isBookIsbn } from '../../lib/book-links.js';
+import meta from '../../data/meta.json';
+import ids from '../../data/book-pages.json';
+import placeholders from '../../data/cover-placeholders.json';
+import { bookRanks } from '../../../scripts/book-selection.mjs';
+
+export async function getStaticPaths() {
+  const ranks = await bookRanks();
+  const selected = new Set(ids);
+  if ([...ranks.keys()].some(id => !selected.has(id))) throw Error('npm run prebuild로 도서 목록을 갱신하세요.');
+  const intros = JSON.parse(await readFile('src/data/book-intros.json', 'utf8'));
+  const books = new Map(), authors = new Map(), lists = new Map();
+  for (const shard of new Set(ids.map(id => id.slice(-3)))) {
+    const data = JSON.parse(await readFile('public/data/books/' + shard + '.json', 'utf8'));
+    for (const [id,b] of Object.entries<any>(data)) {
+      if (!selected.has(id)) continue;
+      if (id !== b.isbn13 || !b.title.trim()) throw Error('상세 서지 불일치 ' + id);
+      const [title, intro] = intros[id] || [];
+      const by = credits(b.authors);
+      books.set(id, { id, title: b.title.trim(), by, authors: b.authors, cover: b.cover,
+        publisher: b.pubn || b.publisher, year: pubYear(b.year), loans: b.loans, obs: b.obs,
+        intro: title === b.title.trim() ? intro : '', source: b.introSource, work: b.sk });
+      if (!isBookIsbn(id)) continue;
+      if (by) {
+        if (!authors.has(by)) authors.set(by, []);
+        authors.get(by).push(id);
+      }
+      for (const {age, tab, rank} of ranks.get(id) || []) {
+        const key = age + tab;
+        if (!lists.has(key)) lists.set(key, []);
+        lists.get(key)[rank - 1] = id;
+      }
+    }
+  }
+  return ids.map(id => {
+    const b = books.get(id);
+    if (!b) throw Error('기존 상세 페이지의 서지를 확인하세요: ' + id);
+    const positions = ranks.get(id) || [];
+    const best = [...positions].sort((a,b) => a.rank - b.rank)[0];
+    const related = new Map();
+    const add = (other, label) => {
+      const item = books.get(other);
+      if (!item || other === id || related.size >= 4 || related.has(other) ||
+          (b.work && b.work === item.work) || b.title === item.title) return;
+      related.set(other, { id: other, title: item.title, label });
+    };
+    for (const other of authors.get(b.by) || []) add(other, '같은 작가');
+    if (best) {
+      const group = lists.get(best.age + best.tab) || [];
+      for (let i = 1; i < group.length && related.size < 4; i++) {
+        add(group[(best.rank - 1 + i) % group.length], meta.labels[best.age] + ' 인기 도서');
+      }
+    }
+    return { params: { isbn: id }, props: { b, positions, related: [...related.values()] } };
+  });
+}
+
+const { b, positions, related } = Astro.props;
+const valid = isBookIsbn(b.id);
+const { main, sub } = splitTitle(b.title);
+const byline = [b.by, b.publisher, b.year].filter(Boolean).join(' · ');
+const best = [...positions].sort((a,b) => a.rank - b.rank)[0];
+const tabLabel = (tab: string) => tab === 'fit' ? '인기·적합도순' : '인기순';
+const rankText = best ? meta.labels[best.age] + ' ' + tabLabel(best.tab) + ' ' + best.rank + '위' : '';
+const title = valid ? [b.title, b.by, '연령별 대출 순위'].filter(Boolean).join(' · ') : '서지 확인 중';
+const description = [b.title, byline, rankText, b.intro || '나이별 대출 기록과 소장 도서관을 확인하세요.'].filter(Boolean).join(' · ').slice(0, 160);
+const image = b.cover && !placeholders.includes(b.cover) ? new URL(listCover(b.cover), Astro.site).href : undefined;
+const book = { '@context': 'https://schema.org', '@type': 'Book', name: b.title, isbn: b.id,
+  url: new URL(base + '/b/' + b.id + '/', Astro.site).href, image,
+  publisher: b.publisher ? { '@type': 'Organization', name: b.publisher } : undefined,
+  datePublished: b.year || undefined, description: b.intro || description };
+---
+<Detail isbn={b.id} {title} {description} {book} noindex={!valid}>
+  <section class="bd-card bd-head">
+    <div class="bd-cover"><Cover isbn={b.id} title={b.title} authors={b.authors} url={b.cover} eager /></div>
+    <div class="bd-info"><h1>{main}</h1>{sub && <div class="st">{sub}</div>}<div class="by">{byline}</div></div>
+    <div class="bd-sum">{valid ? <p>ISBN {b.id}</p> : <p>원자료의 도서 번호가 정확하지 않아 서지를 확인하고 있습니다. 연령 추천과 순위는 표시하지 않습니다.</p>}</div>
+    {b.intro && <section class="bd-notes"><h2>책 소개</h2><p>{b.intro}</p>{b.source?.name && <small>{b.source.name}</small>}</section>}
+  </section>
+  <Fragment slot="more">
+    {valid && positions.length > 0 && <section class="bd-card book-ranks">
+      <h2>나이별 1,000위 안에 든 목록</h2>
+      <p>전체 기간 · 작가와 시리즈별 한 권씩 표시한 기본 목록 기준</p>
+      <ul>{meta.ages.map((age) => {
+        const entries = positions.filter(r => r.age === age);
+        const i = meta.profile_ages.indexOf(age);
+        return entries.length > 0 && <li>
+          <strong>{meta.labels[age]}</strong>
+          {entries.map(r => <a href={base + '/age/' + age + '/' + (r.tab === 'fit' ? '?tab=fit' : '')}>{tabLabel(r.tab)} {r.rank.toLocaleString('ko-KR')}위</a>)}
+          {b.obs[i] && <span>대출 {b.loans[i].toLocaleString('ko-KR')}건</span>}
+        </li>;
+      })}</ul>
+    </section>}
+    {valid && related.length > 0 && <section class="bd-card book-ranks">
+      <h2>함께 살펴볼 책</h2>
+      <ul>{related.map(r => <li><a href={base + '/b/' + r.id + '/'}>{r.title}</a><span>{r.label}</span></li>)}</ul>
+    </section>}
+  </Fragment>
+</Detail>
+<style>
+  .book-ranks { margin-top: 12px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  p, span { color: var(--muted); font-size: 13px; }
+  ul { padding: 0; margin: 0; list-style: none; }
+  li { display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: baseline; padding: 10px 0; }
+  li + li { border-top: 1px solid var(--line); }
+  li span { margin-left: auto; }
+  a { color: var(--accent2); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+</style>

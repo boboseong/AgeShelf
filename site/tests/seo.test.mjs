@@ -1,3 +1,5 @@
+import { runInNewContext } from 'node:vm';
+import { readdir } from 'node:fs/promises';
 // npm run build 후 실행. 스크립트가 돌기 전의 실제 배포 HTML을 검사한다.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -28,8 +30,8 @@ function one(nodes, label) {
   return nodes[0];
 }
 
-test('사이트맵에는 홈·소개·연령별 기본 주소만 있고 홈에서 두 정렬로 바로 갈 수 있다', async () => {
-  const xml = await read('dist/sitemap.xml');
+test('기본 사이트맵에는 홈·소개·연령별 기본 주소만 있고 홈에서 두 정렬로 바로 갈 수 있다', async () => {
+  const xml = await read('dist/sitemap-main.xml');
   assert.match(xml, /<urlset xmlns="http:\/\/www.sitemaps.org\/schemas\/sitemap\/0.9">/);
   assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]).sort(), paths.map(p => base + p).sort());
   const home = await page('');
@@ -95,4 +97,46 @@ test('연령 설명과 도입문의 두 책이 기본 인기순 카드와 일치
       assert.ok(first >= 0 && copy.indexOf(`《${titles[1]}》`, first + 1) > first, copy);
     }
   }
+});
+
+test('도서 사이트맵, 개별 HTML, 대표 주소와 ISBN이 모두 일치한다', async () => {
+  const ids = JSON.parse(await read('src/data/book-pages.json'));
+  const locs = async name => [...(await read('dist/' + name)).matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  assert.deepEqual(await locs('sitemap.xml'), ['sitemap-main.xml','sitemap-books.xml'].map(p => base + p));
+  const dir = await readdir(new URL('../dist/b/', import.meta.url));
+  assert.deepEqual(dir.filter(p => p !== 'index.html').sort(), ids);
+  const urls = await locs('sitemap-books.xml');
+  const known = new Set(ids);
+  const valid = ids.filter(id => id !== '0000000000000');
+  assert.deepEqual(urls, valid.map(id => base + 'b/' + id + '/'));
+  for (let i = 0; i < ids.length; i += 24) {
+    await Promise.all(ids.slice(i,i+24).map(async id => {
+      const html = await read('dist/b/' + id + '/index.html');
+      assert.ok(html.includes('data-isbn="' + id + '"') && /<h1[^>]*>[^<]+<\/h1>/.test(html), id);
+      if (id === '0000000000000') {
+        assert.ok(html.includes('noindex') && !html.includes('rel="canonical"') && !html.includes('application/ld+json'), id);
+        return;
+      }
+      const url = base + 'b/' + id + '/';
+      assert.ok(html.includes('rel="canonical" href="' + url + '"'), id);
+      const schema = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)?.[1] || 'null');
+      assert.ok(schema?.['@type'] === 'Book' && schema.isbn === id && schema.url === url && schema.name && schema.description, id);
+      for (const [,other] of html.matchAll(/href="\/AgeShelf\/b\/(\d+)\/"/g)) {
+        assert.ok(known.has(other) && other !== id && other !== '0000000000000', id);
+      }
+    }));
+  }
+});
+
+test('예전 상세 주소는 등록된 책만 이동하고 도서관 위치와 추가 조건을 유지한다', async () => {
+  const window = { __base: '/AgeShelf', AgeShelfBookOptions: { base: '/AgeShelf' } };
+  const id = JSON.parse(await read('src/data/book-pages.json')).find(x => x.startsWith('978'));
+  runInNewContext(await read('dist/js/book-core.js'), { window });
+  assert.equal(window.AgeShelfBookUrl('other'), '/AgeShelf/b/?isbn=other');
+  let target;
+  runInNewContext(await read('dist/js/book-detail.js'), {
+    window, URLSearchParams, document: { addEventListener() {}, getElementById: () => ({ dataset: {}, addEventListener() {} }) },
+    location: { search: '?isbn=' + id + '&age=3', hash: '#holdings', replace(url) { target = url; } },
+  });
+  assert.equal(target, '/AgeShelf/b/' + id + '/?age=3#holdings');
 });

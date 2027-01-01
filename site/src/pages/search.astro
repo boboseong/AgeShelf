@@ -204,7 +204,7 @@ const nBooks: number = searchMeta.n;
             // 먼 책은 주소의 ISBN을 유지하고 목록 대신 상세로 바로 연결한다.
             const book = i >= 0 ? hits[i] : kwHits[k];
             const link = $('#sharedBook');
-            link.href = `${base}/b/?isbn=${encodeURIComponent(book.isbn)}`;
+            link.href = window.AgeShelfBookUrl?.(book.isbn) ?? `${base}/b/?isbn=${encodeURIComponent(book.isbn)}`;
             link.textContent = `공유받은 책 바로 보기 · ${book.title} (검색 결과 ${rank.toLocaleString()}번째)`;
             link.hidden = false;
           }
@@ -343,7 +343,7 @@ const nBooks: number = searchMeta.n;
     }
     function card(b) {
       const axis = profAges.map((a) => `<span>${a}</span>`).join('');
-      const href = `${base}/b/?isbn=${b.isbn}`;
+      const href = window.AgeShelfBookUrl?.(b.isbn) ?? `${base}/b/?isbn=${b.isbn}`;
       // 나이 페이지 카드와 같은 틀: 표지(왼쪽 세로를 채움) · 제목 · 저자·출판사 · 짧은 지표 · 배지 · 막대 (표지·막대는 조각이 오면 채운다)
       const line = [window.AgeShelfRead.rating(b.isbn) ? `<span class="rdmark">읽은 책 ★${window.AgeShelfRead.rating(b.isbn)}</span>` : '', window.AgeShelfWant.has(b.isbn) ? '<span class="wtmark">빌릴 책에 담음</span>' : '',
         `<span>총 ${b.total.toLocaleString()}번 빌림</span>`, tagNote(b.tagMatch)].filter(Boolean).join('\u00a0· ');

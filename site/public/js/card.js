@@ -99,7 +99,7 @@
     const axis = profAges.map((a) => `<span>${a}</span>`).join('');
     const pct = window.AgeShelfBiblio.fitPercent(b.ce);
     const tp = Array.isArray(b.tp) ? b.tp : topics.map((_, i) => i).filter((i) => ((b.tpb || 0) >> i) & 1);
-    const href = `${base}/b/?isbn=${esc(b.i)}`;
+    const href = window.AgeShelfBookUrl?.(b.i) ?? `${base}/b/?isbn=${esc(b.i)}`;
     const detail = text => `<a href="${href}" tabindex="-1">${text}</a>`;   // 적합도 버튼과 책 링크를 분리한다.
     const line = year   // 연도별 대출순: 그 해 대출 건수와 전년 대비 순위 변동 (어느 해인지는 위의 기간 칩과 목록 위 줄에 있어 줄마다 되풀이하지 않는다)
       ? detail(`#${rank}${DOT}<span title="${year}년 ${esc(ageLabel)} 대출 ${Number(b.yl).toLocaleString()}건"><b>${Number(b.yl).toLocaleString()}번</b> 빌림</span>${yearChange(b, year, histYears)}${Number(b.yr) === year ? `${DOT}<span class="newbook" title="${year}년에 나온 책이라 그 해 대출이 일부만 잡혔습니다">신간</span>` : ''}`)

@@ -26,7 +26,7 @@ test('태그는 ISBN과 제목이 일치하는 경우에만 붙이고 중복과 
 });
 
 test('책 상세의 태그 링크는 정확한 태그만 가리키며 추가 태그가 있을 때만 더보기를 제공한다', async () => {
-  const source = await readFile(new URL('../src/pages/b.astro', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../public/js/book-detail.js', import.meta.url), 'utf8');
   const script = source.slice(source.indexOf('function bookTags(b)'), source.indexOf('function renderIntro(b)'));
   const render = runInNewContext(script + '\nbookTags', { base: '/AgeShelf', esc: String });
   assert.equal(render({}), '');

@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const card = await readFile(new URL('../public/js/card.js', import.meta.url), 'utf8');
-const page = await readFile(new URL('../src/pages/b.astro', import.meta.url), 'utf8');
-const holdings = page.slice(page.indexOf('async function loadHoldings('), page.indexOf('if (!isbn ||'));
+const page = await readFile(new URL('../public/js/book-detail.js', import.meta.url), 'utf8');
+const holdings = page.slice(page.indexOf('async function loadHoldings('), page.indexOf('if (!root.dataset.isbn && window.AgeShelfBookUrl'));
 const request = page.match(/loadHoldings\(b\)\.catch\([\s\S]*?\n\s*}\);/)[0];
 const saved = { code: '111456', name: '우리 도서관' };
 

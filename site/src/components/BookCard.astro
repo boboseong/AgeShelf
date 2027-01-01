@@ -4,6 +4,7 @@ import naruLinks from '../data/naru-links.json';
 import { SITE_BASE } from '../config';
 import { naruLink, splitTitle, credits, pubYear, fitLabel, fitPercent } from '../lib/biblio.js';
 import Cover from './Cover.astro';
+import { bookPath } from '../lib/book-links.js';
 const base = SITE_BASE;
 const { b, rank, age, sortBy = 'popular' } = Astro.props;   // sortBy: 'popular' 인기순(나이 페이지 첫 화면) · 'fit' 인기·적합도순
 const allAges: number[] = meta.profile_ages;
@@ -17,7 +18,7 @@ const topicNames: string[] = (meta as any).topics ?? [];
 const ageLabel = labels[String(age)] ?? `${age}세`;
 const max = Math.max(...prof, 1e-9);
 const centPct = fitPercent(b.cent);
-const href = `${base}/b/?isbn=${b.isbn13}`;
+const href = bookPath(base, b.isbn13);
 // 나이 페이지 첫 화면 카드. card.js 의 AgeShelfCard(같은 sortBy)·AgeShelfBadges·AgeShelfActs 와 같은 마크업이어야 한다.
 // 배지는 최대 3개: 형태 1 + 주제 2 (하나도 없으면 배지 줄을 그리지 않는다).
 // 표지 아래 [별점][담기](.cvacts)는 card.js AgeShelfCvActs 와 같은 마크업 — 읽은 책 기록(PLAN 12)은 브라우저에서 AgeShelfSyncRead 가 맞춘다.

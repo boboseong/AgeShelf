@@ -4,6 +4,7 @@ import meta from '../data/meta.json';
 import { SITE_BASE } from '../config';
 import { splitTitle } from '../lib/biblio.js';
 import Cover from '../components/Cover.astro';
+import { bookPath } from '../lib/book-links.js';
 const base = SITE_BASE;
 const m = meta as any;
 const ages: number[] = meta.ages;
@@ -46,7 +47,7 @@ const shelves = ageData.map((d: any) => {
         </div>
         <div class="srow">
           {s.books.map((b) => (
-            <a class="sb" href={`${base}/b/?isbn=${b.isbn}`} title={b.title}>
+            <a class="sb" href={bookPath(base, b.isbn)} title={b.title}>
               <Cover isbn={b.isbn} title={b.title} authors={b.authors} url={b.cover} eager={k < 2} />
               <span>{b.short}</span>
             </a>
