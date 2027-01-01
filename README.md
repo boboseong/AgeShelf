@@ -28,7 +28,7 @@ pwsh ./run_pipeline.ps1          # 수집(캐시) → 지표 → 태그 → 소�
 
 ## 연령별 검색 노출
 
-[사이트맵](https://boboseong.github.io/AgeShelf/sitemap.xml)은 기본 페이지와 도서 페이지의 사이트맵을 연결합니다. 연령별 인기순과 인기·적합도순의 기본 목록에서 각각 최대 1,000권을 뽑아 ISBN별로 `/AgeShelf/b/{ISBN}/`을 생성합니다. 기존 `/b/?isbn=…`도 사용할 수 있습니다. 임시 번호 0000000000000은 검색 색인에서 제외합니다.
+[사이트맵](https://boboseong.github.io/AgeShelf/sitemap.xml)은 기본 페이지와 도서 페이지의 사이트맵을 연결합니다. 연령별 인기순과 인기·적합도순의 기본 목록에서 각각 최대 1,000권을 뽑고, 순위와 관계없이 `src/data/book-overrides.json`에서 표지 또는 소개를 추가·교정한 모든 도서를 합쳐 ISBN별로 `/AgeShelf/b/{ISBN}/`을 생성합니다. 기존 `/b/?isbn=…`도 사용할 수 있습니다. 임시 번호 0000000000000은 검색 색인에서 제외합니다.
 
 `site/`에서 `npm run build`를 실행하면 기존 도서 주소를 유지하면서 새 ISBN을 추가합니다. 데이터 갱신 시 `src/data/book-pages.json`의 변경도 함께 커밋하세요.
 

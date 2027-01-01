@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import { readdir } from 'node:fs/promises';
 // npm run build 후 실행. 스크립트가 돌기 전의 실제 배포 HTML을 검사한다.
@@ -107,6 +108,10 @@ test('도서 사이트맵, 개별 HTML, 대표 주소와 ISBN이 모두 일치�
   assert.deepEqual(dir.filter(p => p !== 'index.html').sort(), ids);
   const urls = await locs('sitemap-books.xml');
   const known = new Set(ids);
+  const { covers, written } = JSON.parse(await read('src/data/book-overrides.json'));
+  for (const id of [...Object.keys(covers), ...Object.keys(written)]) {
+    assert.ok(known.has(id), '선정 도서 페이지 누락 ' + id);
+  }
   const valid = ids.filter(id => id !== '0000000000000');
   assert.deepEqual(urls, valid.map(id => base + 'b/' + id + '/'));
   for (let i = 0; i < ids.length; i += 24) {
@@ -121,6 +126,21 @@ test('도서 사이트맵, 개별 HTML, 대표 주소와 ISBN이 모두 일치�
       assert.ok(html.includes('rel="canonical" href="' + url + '"'), id);
       const schema = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)?.[1] || 'null');
       assert.ok(schema?.['@type'] === 'Book' && schema.isbn === id && schema.url === url && schema.name && schema.description, id);
+      if (written[id]) {
+        assert.equal(createHash('sha256').update(schema.description).digest('hex').slice(0,24), written[id], id);
+        assert.ok(html.includes('책 소개</h2>'), id);
+      }
+      if (covers[id]) {
+        const [title, hash] = covers[id];
+        assert.equal(schema.name, title, id);
+        if (hash) {
+          const path = 'covers/' + hash.slice(0,2) + '/' + hash + '.webp';
+          assert.equal(schema.image, base + path, id);
+          assert.ok(html.includes('src="/AgeShelf/' + path + '"'), id);
+        } else {
+          assert.ok(!schema.image && html.includes('class="cover jacket '), id);
+        }
+      }
       for (const [,other] of html.matchAll(/href="\/AgeShelf\/b\/(\d+)\/"/g)) {
         assert.ok(known.has(other) && other !== id && other !== '0000000000000', id);
       }

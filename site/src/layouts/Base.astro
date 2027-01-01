@@ -12,7 +12,7 @@ const googleVerification = current === `${base}/` && import.meta.env.PUBLIC_GOOG
 // ISBN별 고정 주소에는 대표주소를 지정한다. ISBN으로 나뉘는 책 상세를 /b/로 합치지 않는다.
 const canonical = description && !noindex && new URL(current, Astro.site).href;
 const shareImage = new URL(book?.image || `${base}/art/share.png`, Astro.site).href;
-const dataVersion = ((meta as any).build ?? meta.generated) + '-p13-pages-2aa5eb07cb64';
+const dataVersion = ((meta as any).build ?? meta.generated) + '-p14-curated-pages';
 ---
 <html lang="ko">
 <head>

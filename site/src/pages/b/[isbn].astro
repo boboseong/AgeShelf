@@ -68,7 +68,7 @@ const byline = [b.by, b.publisher, b.year].filter(Boolean).join(' · ');
 const best = [...positions].sort((a,b) => a.rank - b.rank)[0];
 const tabLabel = (tab: string) => tab === 'fit' ? '인기·적합도순' : '인기순';
 const rankText = best ? meta.labels[best.age] + ' ' + tabLabel(best.tab) + ' ' + best.rank + '위' : '';
-const title = valid ? [b.title, b.by, '연령별 대출 순위'].filter(Boolean).join(' · ') : '서지 확인 중';
+const title = valid ? [b.title, b.by, best ? '연령별 대출 순위' : b.intro ? '책 소개와 소장 도서관' : '소장 도서관'].filter(Boolean).join(' · ') : '서지 확인 중';
 const description = [b.title, byline, rankText, b.intro || '나이별 대출 기록과 소장 도서관을 확인하세요.'].filter(Boolean).join(' · ').slice(0, 160);
 const image = b.cover && !placeholders.includes(b.cover) ? new URL(listCover(b.cover), Astro.site).href : undefined;
 const book = { '@context': 'https://schema.org', '@type': 'Book', name: b.title, isbn: b.id,

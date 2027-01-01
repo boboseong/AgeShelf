@@ -51,7 +51,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const file = 'src/data/book-pages.json';
   const old = await read(file);
   const ranks = await bookRanks();
-  const ids = [...new Set([...old, ...ranks.keys()])].sort();
+  // 선정된 표지, 표지 정정, 직접 쓴 소개 중 하나라도 있으면 순위와 관계없이 보존한다.
+  const { covers, written } = await read('src/data/book-overrides.json');
+  const curated = new Set([...Object.keys(covers), ...Object.keys(written)]);
+  const ids = [...new Set([...old, ...ranks.keys(), ...curated])].sort();
   if (JSON.stringify(ids) !== JSON.stringify(old)) await writeFile(file, JSON.stringify(ids, null, 2) + '\n');
-  console.log('도서 상세', ids.length, '권 (현재 순위 포함', ranks.size, '권)');
+  console.log('도서 상세', ids.length, '권 (현재 순위 포함', ranks.size, '권, 표지·소개 선정', curated.size, '권)');
 }
